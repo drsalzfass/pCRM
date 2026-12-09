@@ -38,8 +38,8 @@ const DEFAULT_SETTINGS: PcrmSettings = {
   folderPractice: 'Практика',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
-  templateClient: 'Шаблоны/Клиент.md',
-  templateConsultation: 'Шаблоны/Консультация.md',
+  templateClient: '_ШАБЛОНЫ/Клиент.md',
+  templateConsultation: '_ШАБЛОНЫ/Консультация.md',
   homePage: '',
   homeOnStart: true,
   homeOnEmpty: true,
@@ -61,7 +61,7 @@ interface PcrmJournal {
   remote: Record<string, number>;
 }
 
-const PLUGIN_VERSION = '1.3.21';
+const PLUGIN_VERSION = '1.3.22';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
@@ -750,6 +750,15 @@ class PcrmSettingTab extends PluginSettingTab {
     templateRow('Шаблон консультации', 'Файл шаблона для новых консультаций',
       () => s.templateConsultation, (v) => { s.templateConsultation = v; });
 
+    new Setting(containerEl)
+      .setName(t('Создать файлы шаблонов'))
+      .setDesc(t('Записать шаблоны в указанные файлы, существующие не изменяются'))
+      .addButton((b) =>
+        b.setButtonText(t('Создать шаблоны')).onClick(() => {
+          void this.plugin.createTemplateFiles();
+        }),
+      );
+
     // --- Главная страница ---
     new Setting(containerEl).setName(t('Главная страница')).setHeading();
 
@@ -988,6 +997,11 @@ export default class PcrmPlugin extends Plugin {
       callback: () => new ConsultationModal(this.app, this).open(),
     });
     this.addCommand({
+      id: 'create-templates',
+      name: t('Создать файлы шаблонов'),
+      callback: () => void this.createTemplateFiles(),
+    });
+    this.addCommand({
       id: 'sync-now',
       name: t('Синхронизировать сейчас'),
       callback: () => void this.syncNow(false),
@@ -1026,6 +1040,38 @@ export default class PcrmPlugin extends Plugin {
       window.clearInterval(this.syncTimerId);
       this.syncTimerId = null;
     }
+  }
+
+  // --- Шаблоны ---
+
+  /**
+   * Записывает файлы шаблонов в хранилище (по умолчанию — папка _ШАБЛОНЫ),
+   * если их ещё нет. Существующие файлы не перезаписываются.
+   */
+  async createTemplateFiles(): Promise<void> {
+    const files: Array<{ path: string; body: string }> = [
+      { path: this.settings.templateClient, body: CLIENT_FALLBACK },
+      { path: this.settings.templateConsultation, body: CONSULTATION_FALLBACK },
+    ];
+    let created = 0;
+    for (const { path, body } of files) {
+      if (!path) continue;
+      const existing = this.app.vault.getAbstractFileByPath(path);
+      if (existing instanceof TFile) continue;
+      const slash = path.lastIndexOf('/');
+      if (slash !== -1) await this.ensureFolder(path.slice(0, slash));
+      try {
+        await this.app.vault.create(path, body);
+        created++;
+      } catch (e) {
+        console.error(`[pCRM] не удалось создать шаблон ${path}:`, e);
+      }
+    }
+    new Notice(
+      created > 0
+        ? t('Создано шаблонов: {0}', created)
+        : t('Файлы шаблонов уже существуют'),
+    );
   }
 
   // --- Главная страница ---
@@ -1764,4 +1810,3 @@ export default class PcrmPlugin extends Plugin {
     }
   }
 }
-

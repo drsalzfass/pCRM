@@ -110,6 +110,14 @@ const en: Dict = {
   'Конфликтов: {0}': 'Conflicts: {0}',
   'Удалено: {0}': 'Deleted: {0}',
 
+  // --- Шаблоны: кнопка создания ---
+  'Создать файлы шаблонов': 'Create template files',
+  'Создать шаблоны': 'Create templates',
+  'Записать шаблоны в указанные файлы, существующие не изменяются':
+    'Write templates to the configured paths; existing files are not changed',
+  'Создано шаблонов: {0}': 'Templates created: {0}',
+  'Файлы шаблонов уже существуют': 'Template files already exist',
+
   // --- Статусы и уведомления ---
   'Статус: {0}': 'Status: {0}',
   'Не настроено': 'Not configured',
