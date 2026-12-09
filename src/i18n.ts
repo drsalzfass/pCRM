@@ -67,6 +67,12 @@ const en: Dict = {
   'Файл шаблона для новых клиентов': 'Template file for new clients',
   'Шаблон консультации': 'Consultation template',
   'Файл шаблона для новых консультаций': 'Template file for new consultations',
+  'Создать файлы шаблонов': 'Create template files',
+  'Создать шаблоны': 'Create templates',
+  'Записать шаблоны в указанные файлы, существующие не изменяются':
+    'Write templates to the configured paths; existing files are not changed',
+  'Создано шаблонов: {0}': 'Templates created: {0}',
+  'Файлы шаблонов уже существуют': 'Template files already exist',
 
   'Главная страница': 'Home page',
   'Файл главной страницы': 'Home page file',
@@ -80,6 +86,12 @@ const en: Dict = {
     'Open the home page when the last tab is closed',
 
   'Синхронизация': 'Synchronization',
+  'Двусторонняя синхронизация': 'Two-way sync',
+  'Скачивать изменения с сервера, а не только выгружать':
+    'Download changes from the server, not just upload',
+  'Синхронизировать удаления': 'Sync deletions',
+  'Удалять файлы, удалённые на другом устройстве':
+    'Delete files removed on another device',
   'Сервер': 'Server',
   'Адрес сервера, например https://cloud.example.com': 'Server address, e.g. https://cloud.example.com',
   'Имя пользователя': 'Username',
@@ -95,28 +107,8 @@ const en: Dict = {
   'Автосинхронизация': 'Auto-sync',
   'Синхронизировать автоматически по интервалу и при изменениях': 'Sync automatically by interval and on changes',
   'Сброс журнала синхронизации': 'Reset sync journal',
-  'Выгрузить все файлы заново при следующей синхронизации': 'Re-upload all files on the next sync',
+  'Сравнить все файлы заново при следующей синхронизации': 'Re-compare all files on the next sync',
   'Сбросить': 'Reset',
-
-  // --- Двусторонняя синхронизация ---
-  'Двусторонняя синхронизация': 'Two-way sync',
-  'Скачивать изменения с сервера, а не только выгружать': 'Download changes from the server, not just upload',
-  'Синхронизировать удаления': 'Sync deletions',
-  'Удалять файлы, удалённые на другом устройстве': 'Delete files removed on another device',
-  'локальная': 'local',
-  'серверная': 'server',
-  'Скачано: {0}': 'Downloaded: {0}',
-  'Выгружено: {0}': 'Uploaded: {0}',
-  'Конфликтов: {0}': 'Conflicts: {0}',
-  'Удалено: {0}': 'Deleted: {0}',
-
-  // --- Шаблоны: кнопка создания ---
-  'Создать файлы шаблонов': 'Create template files',
-  'Создать шаблоны': 'Create templates',
-  'Записать шаблоны в указанные файлы, существующие не изменяются':
-    'Write templates to the configured paths; existing files are not changed',
-  'Создано шаблонов: {0}': 'Templates created: {0}',
-  'Файлы шаблонов уже существуют': 'Template files already exist',
 
   // --- Статусы и уведомления ---
   'Статус: {0}': 'Status: {0}',
@@ -135,7 +127,12 @@ const en: Dict = {
   'Не удалось подключиться — проверьте адрес сервера и сеть':
     'Could not connect — check server address and network',
   'Синхронизация выполнена': 'Sync completed',
-  'Загружено файлов: {0}': 'Files uploaded: {0}',
+  'Скачано: {0}': 'Downloaded: {0}',
+  'Выгружено: {0}': 'Uploaded: {0}',
+  'Конфликтов: {0}': 'Conflicts: {0}',
+  'Удалено: {0}': 'Deleted: {0}',
+  'локальная': 'local',
+  'серверная': 'server',
   'Синхронизация не выполнена — проверьте соединение': 'Sync failed — check connection',
 
   // --- О проекте ---

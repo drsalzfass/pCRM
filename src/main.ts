@@ -61,7 +61,7 @@ interface PcrmJournal {
   remote: Record<string, number>;
 }
 
-const PLUGIN_VERSION = '1.3.22';
+const PLUGIN_VERSION = '1.3.23';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
@@ -651,6 +651,8 @@ class ConsultationModal extends Modal {
       const file = await this.app.vault.create(path, body);
       this.plugin.markInternal();
       new Notice(t('Консультация создана'));
+      // Ссылка на запись — в раздел «Консультации» карточки клиента
+      void this.plugin.addConsultationToClient(clientFile, file);
       this.close();
       const leaf = this.app.workspace.getLeaf('tab');
       if (leaf) await leaf.openFile(file);
@@ -1072,6 +1074,44 @@ export default class PcrmPlugin extends Plugin {
         ? t('Создано шаблонов: {0}', created)
         : t('Файлы шаблонов уже существуют'),
     );
+  }
+
+  // --- История консультаций в карточке клиента ---
+
+  /**
+   * Вписывает вики-ссылку на созданную консультацию в раздел
+   * «Консультации» карточки клиента. Если раздела нет — добавляет
+   * заголовок в конец файла. Существующие записи не трогаются.
+   */
+  async addConsultationToClient(clientFile: TFile, consultFile: TFile): Promise<void> {
+    const marker = '## Консультации';
+    const line = `- [[${consultFile.basename}]]`;
+    try {
+      await this.app.vault.process(clientFile, (text: string) => {
+        const idx = text.indexOf(marker);
+        if (idx === -1) {
+          // Раздела нет: добавляем заголовок и первую запись в конец файла
+          const trimmed = text.replace(/\s+$/, '');
+          const sep = trimmed.length > 0 ? '\n\n' : '';
+          return trimmed + sep + marker + '\n\n' + line + '\n';
+        }
+        const after = text.slice(idx + marker.length);
+        const nextHeading = after.search(/\n#{1,6}\s/);
+        if (nextHeading === -1) {
+          // Раздел последний: запись в самый конец файла
+          const trimmed = text.replace(/\s+$/, '');
+          return trimmed + '\n\n' + line + '\n';
+        }
+        // Вставляем перед следующим заголовком
+        const abs = idx + marker.length + nextHeading;
+        return text.slice(0, abs) + '\n\n' + line + text.slice(abs);
+      });
+    } catch (e) {
+      console.error(
+        `[pCRM] не удалось дописать консультацию в карточку ${clientFile.basename}:`,
+        e,
+      );
+    }
   }
 
   // --- Главная страница ---
