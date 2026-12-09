@@ -30,6 +30,8 @@ interface PcrmSettings {
   davFolder: string;
   syncIntervalMin: number;
   autoSync: boolean;
+  syncTwoWay: boolean;
+  syncDeletes: boolean;
 }
 
 const DEFAULT_SETTINGS: PcrmSettings = {
@@ -47,11 +49,19 @@ const DEFAULT_SETTINGS: PcrmSettings = {
   davFolder: 'ObsidianVault',
   syncIntervalMin: 10,
   autoSync: true,
+  syncTwoWay: true,
+  syncDeletes: true,
 };
 
 type SyncStatus = 'idle' | 'ok' | 'error' | 'busy';
 
-const PLUGIN_VERSION = '1.3.20';
+/** Журнал синхронизации: времена файлов на момент последнего обмена. */
+interface PcrmJournal {
+  local: Record<string, number>;
+  remote: Record<string, number>;
+}
+
+const PLUGIN_VERSION = '1.3.21';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
@@ -62,7 +72,8 @@ const FORMATS = ['Очно', 'Онлайн'];
 
 const PROPFIND_BODY =
   '<?xml version="1.0" encoding="UTF-8"?>' +
-  '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
+  '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/>' +
+  '<d:getcontentlength/></d:prop></d:propfind>';
 
 // ---------- Утилиты ----------
 
@@ -788,6 +799,26 @@ class PcrmSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName(t('Синхронизация')).setHeading();
 
     new Setting(containerEl)
+      .setName(t('Двусторонняя синхронизация'))
+      .setDesc(t('Скачивать изменения с сервера, а не только выгружать'))
+      .addToggle((tg) =>
+        tg.setValue(s.syncTwoWay).onChange((v) => {
+          s.syncTwoWay = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Синхронизировать удаления'))
+      .setDesc(t('Удалять файлы, удалённые на другом устройстве'))
+      .addToggle((tg) =>
+        tg.setValue(s.syncDeletes).onChange((v) => {
+          s.syncDeletes = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
       .setName(t('Сервер'))
       .setDesc(t('Адрес сервера, например https://cloud.example.com'))
       .addText((tc) =>
@@ -857,7 +888,7 @@ class PcrmSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(t('Сброс журнала синхронизации'))
-      .setDesc(t('Выгрузить все файлы заново при следующей синхронизации'))
+      .setDesc(t('Сравнить все файлы заново при следующей синхронизации'))
       .addButton((b) =>
         b.setButtonText(t('Сбросить')).onClick(() => {
           this.plugin.resetSyncState();
@@ -910,12 +941,19 @@ class PcrmSettingTab extends PluginSettingTab {
 
 // ---------- Плагин ----------
 
+/** Запись о файле на сервере из ответа PROPFIND. */
+interface RemoteEntry {
+  path: string;
+  mtime: number;
+  isDir: boolean;
+}
+
 export default class PcrmPlugin extends Plugin {
   settings: PcrmSettings = Object.assign({}, DEFAULT_SETTINGS);
 
   private syncTimerId: number | null = null;
   private internalUntil = 0;
-  private lastSync: Record<string, number> = {};
+  private journal: PcrmJournal = { local: {}, remote: {} };
   private syncing = false;
   private syncStatus: SyncStatus = 'idle';
   private ensuredDirs = new Set<string>();
@@ -1038,9 +1076,18 @@ export default class PcrmPlugin extends Plugin {
 
   private async loadSettingsSafe(): Promise<void> {
     this.settings = Object.assign({}, DEFAULT_SETTINGS);
+    this.journal = { local: {}, remote: {} };
     try {
-      const data = (await this.loadData()) as Partial<PcrmSettings> | null;
-      if (data && typeof data === 'object') Object.assign(this.settings, data);
+      const data = (await this.loadData()) as
+        | (Partial<PcrmSettings> & { syncJournal?: PcrmJournal })
+        | null;
+      if (data && typeof data === 'object') {
+        const { syncJournal, ...rest } = data;
+        Object.assign(this.settings, rest);
+        if (syncJournal && syncJournal.local && syncJournal.remote) {
+          this.journal = syncJournal;
+        }
+      }
     } catch (e) {
       console.warn('[pCRM] не удалось прочитать data.json — применены настройки по умолчанию:', e);
     }
@@ -1049,11 +1096,20 @@ export default class PcrmPlugin extends Plugin {
   /** Сохранение настроек с перезапуском таймера. Публично для вкладки настроек. */
   async saveAll(): Promise<void> {
     try {
-      await this.saveData(this.settings);
+      await this.saveData({ ...this.settings, syncJournal: this.journal });
     } catch (e) {
       console.error('[pCRM] не удалось сохранить настройки:', e);
     }
     this.restartTimer();
+  }
+
+  /** Сохраняет журнал синхронизации (без перезапуска таймера). */
+  private async persistJournal(): Promise<void> {
+    try {
+      await this.saveData({ ...this.settings, syncJournal: this.journal });
+    } catch (e) {
+      console.error('[pCRM] не удалось сохранить журнал синхронизации:', e);
+    }
   }
 
   // --- Таймеры и события хранилища ---
@@ -1103,16 +1159,12 @@ export default class PcrmPlugin extends Plugin {
     window.setTimeout(() => this.scheduleFolderCheck(), INTERNAL_WINDOW_MS + 200);
   }
 
-  /** Сбрасывает снимок синхронизации и кеш папок сервера — следующая выгрузка станет полной. */
+  /** Сбрасывает журнал синхронизации — следующая синхронизация сравнит всё заново. */
   resetSyncState(): void {
-    this.lastSync = {};
+    this.journal = { local: {}, remote: {} };
     this.ensuredDirs.clear();
     this.syncStatus = 'idle';
-  }
-
-  /** Запоминает время последней выгрузки файла. */
-  recordSnapshot(path: string, mtime: number): void {
-    this.lastSync[path] = mtime;
+    void this.persistJournal();
   }
 
   // --- Работа с хранилищем ---
@@ -1165,6 +1217,11 @@ export default class PcrmPlugin extends Plugin {
 
   // --- WebDAV / Nextcloud ---
 
+  /** Имя корневой папки синхронизации на сервере. */
+  private davRoot(): string {
+    return this.settings.davFolder || 'ObsidianVault';
+  }
+
   /** Базовый адрес сервера: без хвоста /remote.php/webdav и лишних слэшей. */
   private davBase(): string {
     let base = (this.settings.davServer || '').trim();
@@ -1195,7 +1252,7 @@ export default class PcrmPlugin extends Plugin {
     path: string[],
     body?: string | ArrayBuffer,
     extra?: Record<string, string>,
-  ): Promise<{ status: number; text: string }> {
+  ): Promise<{ status: number; text: string; arrayBuffer?: ArrayBuffer }> {
     const headers: Record<string, string> = {
       Authorization: basicAuth(this.settings.davUser, this.settings.davPassword),
     };
@@ -1210,7 +1267,7 @@ export default class PcrmPlugin extends Plugin {
         body: body === undefined ? undefined : body,
         throw: false,
       });
-      return { status: res.status, text: res.text };
+      return { status: res.status, text: res.text, arrayBuffer: res.arrayBuffer };
     } catch (e) {
       console.error('[pCRM] ошибка сети WebDAV:', e);
       return { status: 0, text: String(e) };
@@ -1228,13 +1285,118 @@ export default class PcrmPlugin extends Plugin {
   }
 
   /**
+   * Список содержимого папки на сервере (PROPFIND, глубина 1).
+   * Пути — относительно корневой папки синхронизации.
+   */
+  private async davList(
+    dirSegments: string[],
+  ): Promise<{ entries: RemoteEntry[]; ok: boolean }> {
+    const res = await this.davRequest(
+      'PROPFIND',
+      [this.davRoot(), ...dirSegments],
+      PROPFIND_BODY,
+      { Depth: '1' },
+    );
+    if (res.status !== 207 && res.status !== 200) {
+      return { entries: [], ok: false };
+    }
+    const entries: RemoteEntry[] = [];
+    try {
+      const doc = new DOMParser().parseFromString(res.text, 'application/xml');
+      const responses = doc.getElementsByTagNameNS('DAV:', 'response');
+      for (let i = 0; i < responses.length; i++) {
+        const item = responses[i];
+        const hrefEl = item.getElementsByTagNameNS('DAV:', 'href')[0];
+        if (!hrefEl) continue;
+        let href = hrefEl.textContent || '';
+        try {
+          href = decodeURIComponent(href);
+        } catch (e) {
+          // оставляем как есть, если ссылка некорректно закодирована
+        }
+        const marker = '/remote.php/webdav/';
+        const idx = href.indexOf(marker);
+        if (idx === -1) continue;
+        const rel = href
+          .slice(idx + marker.length)
+          .replace(/^\/+/, '')
+          .replace(/\/+$/, '');
+        if (!rel) continue;
+        const rtList = item.getElementsByTagNameNS('DAV:', 'resourcetype');
+        const isDir =
+          rtList.length > 0 &&
+          rtList[0].getElementsByTagNameNS('DAV:', 'collection').length > 0;
+        let mtime = 0;
+        const lm = item.getElementsByTagNameNS('DAV:', 'getlastmodified')[0];
+        if (lm) {
+          const parsed = Date.parse((lm.textContent || '').trim());
+          if (!Number.isNaN(parsed)) mtime = parsed;
+        }
+        entries.push({ path: rel, mtime, isDir });
+      }
+    } catch (e) {
+      console.error('[pCRM] не удалось разобрать ответ PROPFIND:', e);
+      return { entries: [], ok: false };
+    }
+    return { entries, ok: true };
+  }
+
+  /** Скачивает файл с сервера в хранилище (создание или перезапись). */
+  private async downloadFile(path: string): Promise<boolean> {
+    const res = await this.davRequest('GET', [this.davRoot(), ...path.split('/')]);
+    if (res.status !== 200 || !res.arrayBuffer) {
+      console.error(`[pCRM] не удалось скачать ${path}: HTTP ${res.status}`);
+      return false;
+    }
+    const slash = path.lastIndexOf('/');
+    const dir = slash === -1 ? '' : path.slice(0, slash);
+    try {
+      if (dir) await this.ensureFolder(dir);
+      if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
+        await this.app.vault.adapter.writeBinary(path, res.arrayBuffer);
+      } else {
+        await this.app.vault.createBinary(path, res.arrayBuffer);
+      }
+      return true;
+    } catch (e) {
+      console.error(`[pCRM] не удалось записать ${path}:`, e);
+      return false;
+    }
+  }
+
+  /** Скачивает содержимое файла с сервера, не записывая его в хранилище. */
+  private async readRemoteBinary(path: string): Promise<ArrayBuffer | null> {
+    const res = await this.davRequest('GET', [this.davRoot(), ...path.split('/')]);
+    if (res.status !== 200 || !res.arrayBuffer) return null;
+    return res.arrayBuffer;
+  }
+
+  /** Сохраняет проигравшую в конфликте версию в папку «Конфликты». */
+  private async saveConflictCopy(path: string, data: ArrayBuffer, side: string): Promise<void> {
+    try {
+      const folder = `${this.settings.folderPractice}/Конфликты`;
+      await this.ensureFolder(folder);
+      const slash = path.lastIndexOf('/');
+      const base = slash === -1 ? path : path.slice(slash + 1);
+      const dot = base.lastIndexOf('.');
+      const stem = dot > 0 ? base.slice(0, dot) : base;
+      const ext = dot > 0 ? base.slice(dot) : '';
+      const stamp = moment().format('YYYY-MM-DD HH-mm');
+      const name = `${stem} — конфликт (${side}) ${stamp}${ext}`;
+      await this.app.vault.createBinary(`${folder}/${name}`, data);
+    } catch (e) {
+      console.error('[pCRM] не удалось сохранить конфликтную копию:', e);
+    }
+  }
+
+  /**
    * Рекурсивно создаёт папку на сервере (MKCOL), начиная с папки сервера.
    * Возвращает false, только если сеть или сервер отказали по-настоящему.
    */
   private async davEnsureRemoteDir(segments: string[]): Promise<boolean> {
     // Цепочка начинается с папки сервера: MKCOL не создаёт родителей,
     // и без корня первый же запрос вернул бы 409.
-    const chain = [this.settings.davFolder || 'ObsidianVault', ...segments];
+    const chain = [this.davRoot(), ...segments];
     let built = '';
     for (const seg of chain) {
       built = built ? built + '/' + seg : seg;
@@ -1277,7 +1439,7 @@ export default class PcrmPlugin extends Plugin {
       return { ok: false, key: 'Сервер ответил кодом {0}', vars: [String(root.status)], detail: root.text };
     }
 
-    const folder = this.settings.davFolder || 'ObsidianVault';
+    const folder = this.davRoot();
     const probe = await this.davRequest('PROPFIND', [folder], PROPFIND_BODY, { Depth: '0' });
     if (probe.status === 207 || probe.status === 200) {
       return { ok: true, key: 'Соединение установлено' };
@@ -1298,30 +1460,14 @@ export default class PcrmPlugin extends Plugin {
   /** Список клиентских файлов с сервера (по PROPFIND). */
   async getClientFiles(): Promise<string[]> {
     const folder = `${this.settings.folderPractice}/Клиенты`;
-    const res = await this.davRequest(
-      'PROPFIND',
-      [this.settings.davFolder, ...folder.split('/')],
-      PROPFIND_BODY,
-      { Depth: '1' },
-    );
-    if (res.status !== 207) return [];
-    const names: string[] = [];
-    const re = /<(?:[A-Za-z0-9]+:)?href>([^<]+)<\/(?:[A-Za-z0-9]+:)?href>/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(res.text)) !== null) {
-      let href = m[1];
-      try {
-        href = decodeURIComponent(href);
-      } catch (e) {
-        // оставляем как есть, если ссылка некорректно закодирована
-      }
-      const tail = href.split('/').pop() || '';
-      if (tail.endsWith('.md')) names.push(tail);
-    }
-    return names;
+    const listing = await this.davList(folder.split('/'));
+    if (!listing.ok) return [];
+    return listing.entries
+      .filter((e) => !e.isDir && e.path.endsWith('.md'))
+      .map((e) => e.path.split('/').pop() || '');
   }
 
-  /** Ручная или фоновая выгрузка новых и изменённых файлов на сервер. */
+  /** Двусторонняя синхронизация: скачивание, выгрузка, конфликты и удаления. */
   async syncNow(silent: boolean): Promise<void> {
     if (!this.isSyncConfigured()) {
       if (!silent) new Notice(t('Заполните сервер, имя пользователя и пароль'));
@@ -1330,57 +1476,285 @@ export default class PcrmPlugin extends Plugin {
     if (this.syncing) return;
     this.syncing = true;
     this.syncStatus = 'busy';
+
+    let downloaded = 0;
+    let uploaded = 0;
+    let skipped = 0;
+    let conflicts = 0;
+    let removed = 0;
+
+    const TOL = 2000; // допустимое расхождение часов, мс
+
     try {
-      const dirs = [
+      const rootList = [
         this.settings.folderPractice,
         this.settings.folderEncyclopedia,
         this.settings.folderJournal,
       ].map((d) => d.replace(/\/+$/g, ''));
 
-      const candidates = this.app.vault
+      let localFiles = this.app.vault
         .getFiles()
-        .filter((f) => dirs.some((dir) => f.path.startsWith(dir + '/')));
-      console.log(
-        `[pCRM] синхронизация: кандидатов ${candidates.length}, ` +
-          `сервер ${this.davBase()}, папка ${this.settings.davFolder}`,
-      );
+        .filter((f) => rootList.some((dir) => f.path.startsWith(dir + '/')));
 
-      let uploaded = 0;
-      let skipped = 0;
-      for (const file of candidates) {
-        if (this.lastSync[file.path] && file.stat.mtime <= this.lastSync[file.path]) {
-          skipped++;
-          continue;
+      // --- 1. Скачивание и разрешение конфликтов ---
+      if (this.settings.syncTwoWay) {
+        // Карта локальных папок из путей файлов
+        const dirSet = new Set<string>();
+        for (const f of localFiles) {
+          const parts = f.path.split('/');
+          for (let i = 1; i < parts.length; i++) {
+            dirSet.add(parts.slice(0, i).join('/'));
+          }
         }
 
-        // Путь папок файла: он уже начинается с рабочей папки,
-        // поэтому отдельный dir в начало добавлять не нужно.
-        const dirChain = file.path.split('/').slice(0, -1).filter((d) => d.length > 0);
-        if (!(await this.davEnsureRemoteDir(dirChain))) {
-          this.syncStatus = 'error';
-          continue;
+        // Обход папок на сервере: очередь обрабатывает и новые подпапки
+        const remoteFiles = new Map<string, number>();
+        let listingFailed = false;
+        const queue: string[] = [...rootList];
+        const seenDirs = new Set<string>();
+        while (queue.length > 0) {
+          const dir = queue.shift() as string;
+          if (seenDirs.has(dir)) continue;
+          seenDirs.add(dir);
+          const listing = await this.davList(dir.split('/'));
+          if (!listing.ok) {
+            listingFailed = true;
+            continue;
+          }
+          for (const entry of listing.entries) {
+            if (entry.isDir) {
+              if (entry.path === dir) continue;
+              if (!dirSet.has(entry.path)) dirSet.add(entry.path);
+              if (!seenDirs.has(entry.path)) queue.push(entry.path);
+            } else {
+              remoteFiles.set(entry.path, entry.mtime);
+            }
+          }
         }
 
-        const data = await this.app.vault.adapter.readBinary(file.path);
-        const res = await this.davRequest(
-          'PUT',
-          [this.settings.davFolder, ...file.path.split('/')],
-          data,
-        );
-        if (res.status === 200 || res.status === 201 || res.status === 204) {
-          this.recordSnapshot(file.path, file.stat.mtime);
-          uploaded++;
-        } else {
-          console.error(`[pCRM] не удалось загрузить ${file.path}: HTTP ${res.status}`);
-          this.syncStatus = 'error';
+        // --- 2. Удаления: только если список сервера получен целиком ---
+        if (!listingFailed) {
+          // 2а. Файл исчез на сервере: удалить локально или вернуть изменённый
+          for (const path of Object.keys(this.journal.remote)) {
+            if (remoteFiles.has(path)) continue;
+            const file = this.app.vault.getAbstractFileByPath(path);
+            if (!(file instanceof TFile)) continue;
+            const lastLocal = this.journal.local[path];
+            const changedLocally =
+              lastLocal === undefined || file.stat.mtime > lastLocal + TOL;
+            if (changedLocally) {
+              delete this.journal.remote[path]; // вернём файл в фазе выгрузки
+            } else if (this.settings.syncDeletes) {
+              try {
+                await this.app.vault.trash(file, true);
+                removed++;
+              } catch (e) {
+                console.error(`[pCRM] не удалось удалить локально ${path}:`, e);
+              }
+            }
+          }
+          // 2б. Файл исчез локально: удалить на сервере
+          if (this.settings.syncDeletes) {
+            const localPaths = new Set(localFiles.map((f) => f.path));
+            for (const path of Object.keys(this.journal.remote)) {
+              if (localPaths.has(path) || !remoteFiles.has(path)) continue;
+              const res = await this.davRequest('DELETE', [this.davRoot(), ...path.split('/')]);
+              if (res.status === 200 || res.status === 204 || res.status === 404) {
+                remoteFiles.delete(path);
+                removed++;
+              } else {
+                console.error(`[pCRM] не удалось удалить на сервере ${path}: HTTP ${res.status}`);
+              }
+            }
+          }
+        }
+
+        // Перечитываем локальные файлы: удаления и скачивания изменили состав
+        localFiles = this.app.vault
+          .getFiles()
+          .filter((f) => rootList.some((dir) => f.path.startsWith(dir + '/')));
+
+        // --- 3. Сравнение и скачивание изменённого ---
+        for (const [path, remoteM] of remoteFiles) {
+          const local = this.app.vault.getAbstractFileByPath(path);
+          const lastLocal = this.journal.local[path];
+          const lastRemote = this.journal.remote[path];
+          const known = lastLocal !== undefined && lastRemote !== undefined;
+
+          if (!(local instanceof TFile)) {
+            // файла нет локально — скачиваем целиком
+            if (await this.downloadFile(path)) {
+              downloaded++;
+              this.journal.remote[path] = remoteM;
+              const fresh = this.app.vault.getAbstractFileByPath(path);
+              if (fresh instanceof TFile) this.journal.local[path] = fresh.stat.mtime;
+            }
+            continue;
+          }
+
+          const localM = local.stat.mtime;
+          let localChanged = false;
+          let remoteChanged = false;
+          if (known) {
+            localChanged = localM > lastLocal + TOL;
+            remoteChanged = remoteM > lastRemote + TOL;
+          } else {
+            // первое знакомство с файлом: сравниваем времена напрямую
+            if (Math.abs(remoteM - localM) > TOL) {
+              if (remoteM > localM) remoteChanged = true;
+              else localChanged = true;
+            }
+          }
+
+          if (!localChanged && !remoteChanged) {
+            // без изменений: фиксируем состояние
+            this.journal.local[path] = Math.max(lastLocal ?? localM, local);
+                        this.journal.local[path] = Math.max(lastLocal ?? localM, localM);
+            this.journal.remote[path] = Math.max(lastRemote ?? remoteM, remoteM);
+            skipped++;
+            continue;
+          }
+
+          if (localChanged && remoteChanged) {
+            // Конфликт: менялись обе стороны — побеждает более новая версия,
+            // проигравшая сохраняется в папку «Конфликты».
+            conflicts++;
+            if (remoteM >= localM) {
+              const remoteData = await this.readRemoteBinary(path);
+              if (remoteData) {
+                await this.saveConflictCopy(
+                  path,
+                  await this.app.vault.adapter.readBinary(path),
+                  t('локальная'),
+                );
+                await this.app.vault.adapter.writeBinary(path, remoteData);
+                downloaded++;
+                const fresh = this.app.vault.getAbstractFileByPath(path);
+                this.journal.local[path] =
+                  fresh instanceof TFile ? fresh.stat.mtime : Date.now();
+                this.journal.remote[path] = remoteM;
+              }
+            } else {
+              const remoteData = await this.readRemoteBinary(path);
+              if (remoteData) {
+                await this.saveConflictCopy(path, remoteData, t('серверная'));
+              }
+              const data = await this.app.vault.adapter.readBinary(path);
+              const res = await this.davRequest(
+                'PUT',
+                [this.davRoot(), ...path.split('/')],
+                data,
+              );
+              if (res.status === 200 || res.status === 201 || res.status === 204) {
+                uploaded++;
+                this.journal.local[path] = localM;
+                this.journal.remote[path] = remoteM;
+              } else {
+                console.error(`[pCRM] не удалось загрузить ${path}: HTTP ${res.status}`);
+                this.syncStatus = 'error';
+              }
+            }
+            continue;
+          }
+
+          if (remoteChanged) {
+            // Изменился только на сервере — скачиваем
+            const remoteData = await this.readRemoteBinary(path);
+            if (remoteData) {
+              await this.app.vault.adapter.writeBinary(path, remoteData);
+              downloaded++;
+              const fresh = this.app.vault.getAbstractFileByPath(path);
+              this.journal.local[path] =
+                fresh instanceof TFile ? fresh.stat.mtime : Date.now();
+              this.journal.remote[path] = remoteM;
+            }
+            continue;
+          }
+
+          // Изменился только локально — выгружаем
+          const data = await this.app.vault.adapter.readBinary(path);
+          const res = await this.davRequest(
+            'PUT',
+            [this.davRoot(), ...path.split('/')],
+            data,
+          );
+          if (res.status === 200 || res.status === 201 || res.status === 204) {
+            uploaded++;
+            this.journal.local[path] = localM;
+            this.journal.remote[path] = remoteM;
+          } else {
+            console.error(`[pCRM] не удалось загрузить ${path}: HTTP ${res.status}`);
+            this.syncStatus = 'error';
+          }
+        }
+
+        // --- 4. Локальные файлы, которых ещё нет на сервере: выгружаем ---
+        for (const file of localFiles) {
+          if (remoteFiles.has(file.path)) continue;
+          const dirChain = file.path.split('/').slice(0, -1).filter((d) => d.length > 0);
+          if (!(await this.davEnsureRemoteDir(dirChain))) {
+            this.syncStatus = 'error';
+            continue;
+          }
+          const data = await this.app.vault.adapter.readBinary(file.path);
+          const res = await this.davRequest(
+            'PUT',
+            [this.davRoot(), ...file.path.split('/')],
+            data,
+          );
+          if (res.status === 200 || res.status === 201 || res.status === 204) {
+            uploaded++;
+            this.journal.local[file.path] = file.stat.mtime;
+            this.journal.remote[file.path] = Date.now();
+          } else {
+            console.error(`[pCRM] не удалось загрузить ${file.path}: HTTP ${res.status}`);
+            this.syncStatus = 'error';
+          }
+        }
+      } else {
+        // Односторонний режим: прежнее поведение — только выгрузка
+        for (const file of localFiles) {
+          if (this.journal.local[file.path] && file.stat.mtime <= this.journal.local[file.path]) {
+            skipped++;
+            continue;
+          }
+          const dirChain = file.path.split('/').slice(0, -1).filter((d) => d.length > 0);
+          if (!(await this.davEnsureRemoteDir(dirChain))) {
+            this.syncStatus = 'error';
+            continue;
+          }
+          const data = await this.app.vault.adapter.readBinary(file.path);
+          const res = await this.davRequest(
+            'PUT',
+            [this.davRoot(), ...file.path.split('/')],
+            data,
+          );
+          if (res.status === 200 || res.status === 201 || res.status === 204) {
+            uploaded++;
+            this.journal.local[file.path] = file.stat.mtime;
+            this.journal.remote[file.path] = Date.now();
+          } else {
+            console.error(`[pCRM] не удалось загрузить ${file.path}: HTTP ${res.status}`);
+            this.syncStatus = 'error';
+          }
         }
       }
-      console.log(`[pCRM] выгружено ${uploaded}, пропущено без изменений ${skipped}`);
+
+      console.log(
+        `[pCRM] синхронизация: скачано ${downloaded}, выгружено ${uploaded}, ` +
+          `без изменений ${skipped}, конфликтов ${conflicts}, удалено ${removed}`,
+      );
       if (this.syncStatus !== 'error') this.syncStatus = 'ok';
+      // Подавить эхо событий хранилища от скачанных файлов
+      this.internalUntil = Math.max(this.internalUntil, Date.now() + 2000);
+      await this.persistJournal();
       if (!silent) {
-        new Notice(
-          uploaded > 0 ? t('Загружено файлов: {0}', uploaded) : t('Синхронизация выполнена'),
-        );
+        const parts: string[] = [];
+        if (downloaded > 0) parts.push(t('Скачано: {0}', downloaded));
+        if (uploaded > 0) parts.push(t('Выгружено: {0}', uploaded));
+        if (conflicts > 0) parts.push(t('Конфликтов: {0}', conflicts));
+        if (removed > 0) parts.push(t('Удалено: {0}', removed));
+        new Notice(parts.length > 0 ? parts.join(', ') : t('Синхронизация выполнена'));
       }
     } catch (e) {
       this.syncStatus = 'error';
@@ -1391,3 +1765,4 @@ export default class PcrmPlugin extends Plugin {
     }
   }
 }
+

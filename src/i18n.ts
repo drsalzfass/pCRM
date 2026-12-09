@@ -98,6 +98,18 @@ const en: Dict = {
   'Выгрузить все файлы заново при следующей синхронизации': 'Re-upload all files on the next sync',
   'Сбросить': 'Reset',
 
+  // --- Двусторонняя синхронизация ---
+  'Двусторонняя синхронизация': 'Two-way sync',
+  'Скачивать изменения с сервера, а не только выгружать': 'Download changes from the server, not just upload',
+  'Синхронизировать удаления': 'Sync deletions',
+  'Удалять файлы, удалённые на другом устройстве': 'Delete files removed on another device',
+  'локальная': 'local',
+  'серверная': 'server',
+  'Скачано: {0}': 'Downloaded: {0}',
+  'Выгружено: {0}': 'Uploaded: {0}',
+  'Конфликтов: {0}': 'Conflicts: {0}',
+  'Удалено: {0}': 'Deleted: {0}',
+
   // --- Статусы и уведомления ---
   'Статус: {0}': 'Status: {0}',
   'Не настроено': 'Not configured',
