@@ -1,0 +1,181 @@
+/* ---------- Общие элементы pCRM ---------- */
+
+.pcrm-sync-status {
+  opacity: 0.8;
+}
+
+.pcrm-sync-status::before {
+  content: '● ';
+}
+
+.pcrm-name-suggestions {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  margin: 0 0 12px 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.pcrm-suggestion-item {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.pcrm-suggestion-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+/* ---------- Телефон ---------- */
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 768px) {
+  /* Модалки плагина — почти во весь экран с прокруткой */
+  .pcrm-modal {
+    min-width: unset;
+    width: calc(100% - 16px) !important;
+    max-height: calc(100% - 32px);
+  }
+
+  .pcrm-modal .modal-content {
+    padding: 8px 12px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pcrm-modal h2 {
+    font-size: 1.15em;
+    margin-top: 4px;
+  }
+
+  /* Крупные поля: 16px отключает авто-зум iOS */
+  .pcrm-modal input[type='text'],
+  .pcrm-modal input[type='date'],
+  .pcrm-modal input[type='time'],
+  .pcrm-modal input[type='number'],
+  .pcrm-modal input[type='password'],
+  .pcrm-modal textarea {
+    font-size: 16px;
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+
+  /* Строки настроек формы: поле на всю ширину, без сжатия */
+  .pcrm-modal .setting-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px 0;
+  }
+
+  .pcrm-modal .setting-item-control {
+    width: 100%;
+  }
+
+  .pcrm-modal .setting-item-control input,
+  .pcrm-modal .setting-item-control select,
+  .pcrm-modal .setting-item-control textarea {
+    width: 100%;
+  }
+
+  /* Кнопки — с комфортной зоной нажатия */
+  .pcrm-modal button {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+
+  /* Главная кнопка формы — заметнее */
+  .pcrm-modal button.mod-cta {
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  /* Подсказки клиентов: компактнее, удобнее тапать */
+  .pcrm-name-suggestions {
+    max-height: 180px;
+    margin: 4px 0 10px 0;
+  }
+
+  .pcrm-suggestion-item {
+    padding: 12px;
+    font-size: 16px;
+  }
+
+  /* Длинные подписи строк формы не обрезаются */
+  .pcrm-modal .setting-item-name,
+  .pcrm-modal .setting-item-description {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Кнопка выбора рядом с подписью остаётся на месте */
+  .pcrm-modal .setting-item-extra-setting-button {
+    min-height: 40px;
+    width: 40px;
+  }
+}
+
+/* ---------- Планшет ---------- */
+
+@media (pointer: coarse) and (min-width: 769px) and (max-width: 1280px) {
+  /* Модалка — компактнее телефона, но уже десктопной */
+  .pcrm-modal {
+    min-width: unset;
+    width: calc(100% - 48px) !important;
+    max-width: 640px;
+    max-height: calc(100% - 48px);
+  }
+
+  .pcrm-modal .modal-content {
+    padding: 12px 20px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Поля чуть крупнее десктопных, но не «телефонные» */
+  .pcrm-modal input[type='text'],
+  .pcrm-modal input[type='date'],
+  .pcrm-modal input[type='time'],
+  .pcrm-modal input[type='number'],
+  .pcrm-modal input[type='password'],
+  .pcrm-modal textarea {
+    font-size: 16px;
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+
+  /* Строки настроек остаются в две колонки, как на десктопе,
+     но с увеличенной зоной нажатия */
+  .pcrm-modal .setting-item {
+    padding: 10px 0;
+  }
+
+  .pcrm-modal .setting-item-control input,
+  .pcrm-modal .setting-item-control select,
+  .pcrm-modal .setting-item-control textarea {
+    max-width: 360px;
+  }
+
+  .pcrm-modal button {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+
+  /* Текстовая область запроса повыше — работать удобнее */
+  .pcrm-modal textarea {
+    min-height: 110px;
+  }
+
+  /* Подсказки: зона тапа как на телефоне, вид — как на десктопе */
+  .pcrm-name-suggestions {
+    max-height: 240px;
+  }
+
+  .pcrm-suggestion-item {
+    padding: 10px 12px;
+    font-size: 16px;
+  }
+
+  .pcrm-modal .setting-item-extra-setting-button {
+    min-height: 40px;
+    width: 40px;
+  }
+}
