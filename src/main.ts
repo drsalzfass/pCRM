@@ -61,7 +61,7 @@ interface PcrmJournal {
   remote: Record<string, number>;
 }
 
-const PLUGIN_VERSION = '1.3.24';
+const PLUGIN_VERSION = '1.3.25';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
@@ -396,6 +396,8 @@ const CONSULTATION_FALLBACK = [
   'клиент: "{{client}}"',
   '---',
   '',
+  'Клиент: [[{{client}}]]',
+  '',
   '## Краткий запрос',
   '',
   '{{request}}',
@@ -565,24 +567,33 @@ class ConsultationModal extends Modal {
 
   /**
    * Заполняет «Краткий запрос» текстом из последней предыдущей
-   * консультации этого клиента. Текст остаётся редактируемым.
+   * консультации этого клиента. Записи ищутся по frontmatter-полю
+   * «клиент» — имена файлов на это не влияют. Текст остаётся редактируемым.
    */
   private async applyPreviousRequest(clientFile: TFile): Promise<void> {
     const folder = `${this.plugin.settings.folderPractice}/Консультации`;
-    // Имя файла консультации: «ГГГГ-ММ-ДД ЧЧ-ММ Клиент» или «… Клиент (2)».
-    const stripSuffix = (base: string) => base.replace(/ \(\d+\)$/, '');
+    // Сортировка по имени файла работает: имена начинаются
+    // с даты и времени («ГГГГ-ММ-ДД ЧЧ-ММ …»)
     const candidates = this.app.vault
       .getMarkdownFiles()
       .filter((f) => f.path.startsWith(folder + '/'))
-      .filter((f) => stripSuffix(f.basename).endsWith(' ' + clientFile.basename))
       .sort((a, b) => (a.basename < b.basename ? 1 : -1));
     if (candidates.length === 0) return;
 
-    try {
-      const text = await this.app.vault.read(candidates[0]);
+    for (const file of candidates) {
+      let text = '';
+      try {
+        text = await this.app.vault.read(file);
+      } catch (e) {
+        console.warn('[pCRM] консультация не прочитана:', e);
+        continue;
+      }
+      const match = text.match(/^клиент:\s*"?([^\n"]+?)"?\s*$/m);
+      if (!match || match[1].trim() !== clientFile.basename) continue;
+
       const marker = '## Краткий запрос';
       const start = text.indexOf(marker);
-      if (start === -1) return;
+      if (start === -1) return; // самая свежая запись этого клиента без раздела
       let section = text.slice(start + marker.length);
       const nextHeading = section.search(/\n##\s/);
       if (nextHeading !== -1) section = section.slice(0, nextHeading);
@@ -592,10 +603,9 @@ class ConsultationModal extends Modal {
       this.draft.request = section;
       if (this.requestInput) this.requestInput.value = section;
       new Notice(
-        t('Краткий запрос перенесён из предыдущей консультации ({0})', candidates[0].basename),
+        t('Краткий запрос перенесён из предыдущей консультации ({0})', file.basename),
       );
-    } catch (e) {
-      console.warn('[pCRM] предыдущая консультация не прочитана:', e);
+      return;
     }
   }
 
@@ -624,12 +634,11 @@ class ConsultationModal extends Modal {
     const folder = `${this.plugin.settings.folderPractice}/Консультации`;
     await this.plugin.ensureFolder(folder);
 
-    const clientName = clientFile.basename;
     const time = (this.draft.time || '00:00').replace(':', '-');
-    let path = `${folder}/${this.draft.date} ${time} ${clientName}.md`;
+    let path = `${folder}/${this.draft.date} ${time}.md`;
     let n = 2;
     while (this.app.vault.getAbstractFileByPath(path)) {
-      path = `${folder}/${this.draft.date} ${time} ${clientName} (${n}).md`;
+      path = `${folder}/${this.draft.date} ${time} (${n}).md`;
       n++;
     }
 
@@ -638,7 +647,7 @@ class ConsultationModal extends Modal {
     const layout = tpl ?? CONSULTATION_FALLBACK;
 
     const body = fill(layout, {
-      client: clientName,
+      client: clientFile.basename,
       date: this.draft.date,
       time: this.draft.time || '00:00',
       format: t(this.draft.format),
@@ -653,6 +662,8 @@ class ConsultationModal extends Modal {
       new Notice(t('Консультация создана'));
       // Ссылка на запись — в раздел «Консультации» карточки клиента
       void this.plugin.addConsultationToClient(clientFile, file);
+      // Ссылка на клиента — в тело записи (если шаблон её не содержит)
+      void this.plugin.ensureClientLink(file, clientFile.basename);
       this.close();
       const leaf = this.app.workspace.getLeaf('tab');
       if (leaf) await leaf.openFile(file);
@@ -1076,7 +1087,7 @@ export default class PcrmPlugin extends Plugin {
     );
   }
 
-  // --- История консультаций в карточке клиента ---
+  // --- Ссылки между записями ---
 
   /**
    * Вписывает вики-ссылку на созданную консультацию в раздел
@@ -1111,6 +1122,31 @@ export default class PcrmPlugin extends Plugin {
         `[pCRM] не удалось дописать консультацию в карточку ${clientFile.basename}:`,
         e,
       );
+    }
+  }
+
+  /**
+   * Убеждается, что в теле записи консультации есть ссылка на клиента
+   * с подписью «Клиент». Вставляется сразу после frontmatter,
+   * если клиент ещё не упомянут в теле ссылкой.
+   */
+  async ensureClientLink(consultFile: TFile, clientName: string): Promise<void> {
+    const line = `Клиент: [[${clientName}]]`;
+    try {
+      await this.app.vault.process(consultFile, (text: string) => {
+        if (text.includes(`[[${clientName}]]`)) return text; // уже есть
+        if (text.startsWith('---\n')) {
+          const end = text.indexOf('\n---', 4);
+          if (end !== -1) {
+            const after = end + 4; // после закрывающих «---»
+            return text.slice(0, after) + '\n\n' + line + text.slice(after);
+          }
+        }
+        // Frontmatter нет: ссылка в самое начало файла
+        return line + '\n\n' + text;
+      });
+    } catch (e) {
+      console.error(`[pCRM] не удалось вставить ссылку на клиента в ${consultFile.basename}:`, e);
     }
   }
 
