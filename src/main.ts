@@ -61,7 +61,7 @@ interface PcrmJournal {
   remote: Record<string, number>;
 }
 
-const PLUGIN_VERSION = '1.3.25';
+const PLUGIN_VERSION = '1.3.26';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
