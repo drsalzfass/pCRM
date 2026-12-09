@@ -1608,8 +1608,7 @@ export default class PcrmPlugin extends Plugin {
 
           if (!localChanged && !remoteChanged) {
             // без изменений: фиксируем состояние
-            this.journal.local[path] = Math.max(lastLocal ?? localM, local);
-                        this.journal.local[path] = Math.max(lastLocal ?? localM, localM);
+            this.journal.local[path] = Math.max(lastLocal ?? localM, localM);
             this.journal.remote[path] = Math.max(lastRemote ?? remoteM, remoteM);
             skipped++;
             continue;
