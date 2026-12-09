@@ -1,0 +1,9 @@
+{
+  "id": "pcrm",
+  "name": "pCRM",
+  "version": "1.3.20",
+  "minAppVersion": "1.4.0",
+  "description": "CRM для психолога: клиенты, консультации и синхронизация с Nextcloud.",
+  "author": "Alice AI & Dr. Salzfass",
+  "isDesktopOnly": false
+}

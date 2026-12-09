@@ -1,0 +1,1393 @@
+import {
+  App,
+  Modal,
+  Notice,
+  Plugin,
+  PluginSettingTab,
+  Setting,
+  SuggestModal,
+  TFile,
+  TFolder,
+  moment,
+  requestUrl,
+} from 'obsidian';
+import { t } from './i18n';
+
+// ---------- Настройки ----------
+
+interface PcrmSettings {
+  folderPractice: string;
+  folderEncyclopedia: string;
+  folderJournal: string;
+  templateClient: string;
+  templateConsultation: string;
+  homePage: string;
+  homeOnStart: boolean;
+  homeOnEmpty: boolean;
+  davServer: string;
+  davUser: string;
+  davPassword: string;
+  davFolder: string;
+  syncIntervalMin: number;
+  autoSync: boolean;
+}
+
+const DEFAULT_SETTINGS: PcrmSettings = {
+  folderPractice: 'Практика',
+  folderEncyclopedia: 'Энциклопедия',
+  folderJournal: 'Ежедневник',
+  templateClient: 'Шаблоны/Клиент.md',
+  templateConsultation: 'Шаблоны/Консультация.md',
+  homePage: '',
+  homeOnStart: true,
+  homeOnEmpty: true,
+  davServer: '',
+  davUser: '',
+  davPassword: '',
+  davFolder: 'ObsidianVault',
+  syncIntervalMin: 10,
+  autoSync: true,
+};
+
+type SyncStatus = 'idle' | 'ok' | 'error' | 'busy';
+
+const PLUGIN_VERSION = '1.3.20';
+const INTERNAL_WINDOW_MS = 5000;
+const SYNC_MIN = 1;
+const SYNC_MAX = 60;
+
+const GENDERS = ['Мужской', 'Женский', 'Другое'];
+const MARITAL = ['Не указано', 'В браке', 'Не в браке', 'Разведён(а)', 'Вдовец(а)'];
+const FORMATS = ['Очно', 'Онлайн'];
+
+const PROPFIND_BODY =
+  '<?xml version="1.0" encoding="UTF-8"?>' +
+  '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>';
+
+// ---------- Утилиты ----------
+
+/** Убирает из имени файла недопустимые для хранилища символы. */
+function normalizeName(raw: string): string {
+  return raw
+    .replace(/[\\/:*?"<>|#^[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Подстановка плейсхолдеров {{key}} в шаблон. */
+function fill(template: string, vars: Record<string, string>): string {
+  let out = template;
+  for (const key of Object.keys(vars)) {
+    out = out.split('{{' + key + '}}').join(vars[key]);
+  }
+  return out;
+}
+
+/** Кодирует сегменты пути для URL WebDAV. */
+function encodeDavPath(parts: string[]): string {
+  return parts.filter((p) => p.length > 0).map((p) => encodeURIComponent(p)).join('/');
+}
+
+/** Basic-заголовок из логина и пароля, устойчивый к кириллице. */
+function basicAuth(user: string, password: string): string {
+  const raw = user + ':' + password;
+  const bytes = new TextEncoder().encode(raw);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return 'Basic ' + btoa(bin);
+}
+
+// ---------- Базовый класс подсказок ----------
+
+abstract class BaseSuggest<T> extends SuggestModal<T> {
+  inputEl!: HTMLInputElement;
+
+  onOpen(): void {
+    super.onOpen();
+    const input = this.modalEl.querySelector<HTMLInputElement>('input[type="text"]');
+    if (input) this.inputEl = input;
+  }
+}
+
+// ---------- Выбор папки ----------
+
+class FolderPickerModal extends BaseSuggest<TFolder> {
+  constructor(
+    app: App,
+    private onPick: (folder: TFolder) => void,
+  ) {
+    super(app);
+    this.setPlaceholder(t('Папки'));
+  }
+
+  getSuggestions(query: string): TFolder[] {
+    const root = this.app.vault.getRoot();
+    const folders: TFolder[] = [];
+    const walk = (f: TFolder) => {
+      folders.push(f);
+      for (const child of f.children) {
+        if (child instanceof TFolder) walk(child);
+      }
+    };
+    walk(root);
+    const q = query.trim().toLowerCase();
+    return q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : folders;
+  }
+
+  renderSuggestion(folder: TFolder, el: HTMLElement): void {
+    el.setText(folder.path || '/');
+  }
+
+  onChooseSuggestion(folder: TFolder): void {
+    this.onPick(folder);
+    this.close();
+  }
+}
+
+// ---------- Выбор файла ----------
+
+class FilePickerModal extends BaseSuggest<TFile> {
+  constructor(
+    app: App,
+    placeholder: string,
+    private filter: (file: TFile) => boolean,
+    private onPick: (file: TFile) => void,
+  ) {
+    super(app);
+    this.setPlaceholder(placeholder);
+  }
+
+  getSuggestions(query: string): TFile[] {
+    const q = query.trim().toLowerCase();
+    return this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => this.filter(f))
+      .filter((f) => (q ? f.path.toLowerCase().includes(q) : true));
+  }
+
+  renderSuggestion(file: TFile, el: HTMLElement): void {
+    el.setText(file.path);
+  }
+
+  onChooseSuggestion(file: TFile): void {
+    this.onPick(file);
+    this.close();
+  }
+}
+
+// ---------- Диалог нового клиента ----------
+
+interface ClientDraft {
+  name: string;
+  phone: string;
+  birth: string;
+  birthplace: string;
+  gender: string;
+  marital: string;
+  inTherapy: boolean;
+}
+
+const CLIENT_FALLBACK = [
+  '---',
+  'телефон: "{{phone}}"',
+  'дата_рождения: "{{birth}}"',
+  'место_рождения: "{{birthplace}}"',
+  'пол: "{{gender}}"',
+  'tags:',
+  '  - клиент',
+  'создан: "{{created}}"',
+  'имя: "{{name}}"',
+  'в_терапии: {{inTherapy}}',
+  '---',
+  '',
+  '## Консультации',
+  '',
+  '## Заметки',
+  '',
+].join('\n');
+
+class ClientModal extends Modal {
+  private draft: ClientDraft = {
+    name: '',
+    phone: '',
+    birth: '',
+    birthplace: '',
+    gender: GENDERS[0],
+    marital: MARITAL[0],
+    inTherapy: false,
+  };
+  private nameInput: HTMLInputElement | null = null;
+  private suggestionsEl: HTMLElement | null = null;
+
+  constructor(app: App, private plugin: PcrmPlugin) {
+    super(app);
+    this.modalEl.addClass('pcrm-modal');
+  }
+
+  onOpen(): void {
+    this.contentEl.empty();
+    this.contentEl.createEl('h2', { text: t('Новый клиент') });
+
+    // --- Имя клиента с подсказками по существующим ---
+    const nameSetting = new Setting(this.contentEl).setName(t('Имя клиента'));
+    nameSetting.addText((tc) => {
+      this.nameInput = tc.inputEl;
+      tc.onChange((v) => {
+        this.draft.name = v;
+        this.showNameSuggestions();
+      });
+    });
+    this.suggestionsEl = this.contentEl.createEl('div', {
+      cls: 'pcrm-name-suggestions',
+    });
+    this.suggestionsEl.hide();
+
+    new Setting(this.contentEl)
+      .setName(t('Телефон'))
+      .addText((tc) => tc.onChange((v) => { this.draft.phone = v; }));
+
+    new Setting(this.contentEl)
+      .setName(t('Дата рождения'))
+      .addText((tc) => {
+        tc.inputEl.type = 'date';
+        tc.onChange((v) => { this.draft.birth = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Место рождения'))
+      .addText((tc) => tc.onChange((v) => { this.draft.birthplace = v; }));
+
+    new Setting(this.contentEl)
+      .setName(t('Пол'))
+      .addDropdown((dd) => {
+        for (const g of GENDERS) dd.addOption(g, t(g));
+        dd.setValue(this.draft.gender).onChange((v) => { this.draft.gender = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Семейное положение'))
+      .addDropdown((dd) => {
+        for (const m of MARITAL) dd.addOption(m, t(m));
+        dd.setValue(this.draft.marital).onChange((v) => { this.draft.marital = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('В терапии'))
+      .addToggle((tg) =>
+        tg.setValue(this.draft.inTherapy).onChange((v) => { this.draft.inTherapy = v; }),
+      );
+
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t('Создать')).setCta().onClick(() => void this.submit()))
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+  }
+
+  /** Показывает под полем имени совпадающих клиентов по введённым символам. */
+  private showNameSuggestions(): void {
+    if (!this.suggestionsEl || !this.nameInput) return;
+    const query = this.nameInput.value.trim().toLowerCase();
+    this.suggestionsEl.empty();
+    if (query.length < 1) {
+      this.suggestionsEl.hide();
+      return;
+    }
+    const clientsFolder = `${this.plugin.settings.folderPractice}/Клиенты`;
+    const matches = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => f.path.startsWith(clientsFolder + '/'))
+      .filter((f) => f.basename.toLowerCase().includes(query))
+      .slice(0, 7);
+
+    if (matches.length === 0) {
+      this.suggestionsEl.hide();
+      return;
+    }
+    for (const file of matches) {
+      this.suggestionsEl
+        .createEl('div', { cls: 'pcrm-suggestion-item', text: file.basename })
+        .addEventListener('click', () => {
+          if (!this.nameInput) return;
+          this.nameInput.value = file.basename;
+          this.draft.name = file.basename;
+          this.suggestionsEl?.empty();
+          this.suggestionsEl?.hide();
+        });
+    }
+    this.suggestionsEl.show();
+  }
+
+  private async submit(): Promise<void> {
+    const name = normalizeName(this.draft.name);
+    if (!name) {
+      new Notice(t('Заполните имя клиента'));
+      return;
+    }
+    const folder = `${this.plugin.settings.folderPractice}/Клиенты`;
+    await this.plugin.ensureFolder(folder);
+
+    let path = `${folder}/${name}.md`;
+    let n = 2;
+    while (this.app.vault.getAbstractFileByPath(path)) {
+      path = `${folder}/${name} (${n}).md`;
+      n++;
+    }
+
+    const tpl = await this.plugin.readTemplate(this.plugin.settings.templateClient);
+    if (!tpl) new Notice(t('Шаблон не найден — использован встроенный вид'));
+    const layout = tpl ?? CLIENT_FALLBACK;
+
+    const body = fill(layout, {
+      name: this.draft.name,
+      phone: this.draft.phone,
+      birth: this.draft.birth,
+      birthplace: this.draft.birthplace,
+      gender: t(this.draft.gender),
+      marital: t(this.draft.marital),
+      inTherapy: this.draft.inTherapy ? 'true' : 'false',
+      created: moment().format('YYYY-MM-DD'),
+    });
+
+    try {
+      const file = await this.app.vault.create(path, body);
+      this.plugin.markInternal();
+      new Notice(t('Клиент создан: {0}', name));
+      this.close();
+      const leaf = this.app.workspace.getLeaf('tab');
+      if (leaf) await leaf.openFile(file);
+    } catch (e) {
+      console.error('[pCRM] не удалось создать клиента:', e);
+    }
+  }
+}
+
+// ---------- Диалог новой консультации ----------
+
+interface ConsultationDraft {
+  clientName: string;
+  clientFile: TFile | null;
+  date: string;
+  time: string;
+  duration: number;
+  format: string;
+  cost: string;
+  request: string;
+}
+
+const CONSULTATION_FALLBACK = [
+  '---',
+  'дата: "{{date}}"',
+  'время: "{{time}}"',
+  'длительность: {{duration}}',
+  'формат: "{{format}}"',
+  'стоимость: "{{cost}}"',
+  'tags:',
+  '  - консультация',
+  'клиент: "{{client}}"',
+  '---',
+  '',
+  '## Краткий запрос',
+  '',
+  '{{request}}',
+  '',
+  '## Что происходило',
+  '',
+  '## Итоги и договорённости',
+  '',
+  '## Домашнее задание',
+  '',
+  '## Рефлексия',
+  '',
+].join('\n');
+
+class ConsultationModal extends Modal {
+  private draft: ConsultationDraft = {
+    clientName: '',
+    clientFile: null,
+    date: moment().format('YYYY-MM-DD'),
+    time: moment().format('HH:mm'),
+    duration: 50,
+    format: FORMATS[0],
+    cost: '',
+    request: '',
+  };
+  private clientInput: HTMLInputElement | null = null;
+  private clientSuggestionsEl: HTMLElement | null = null;
+  private requestInput: HTMLTextAreaElement | null = null;
+
+  constructor(app: App, private plugin: PcrmPlugin) {
+    super(app);
+    this.modalEl.addClass('pcrm-modal');
+  }
+
+  onOpen(): void {
+    this.contentEl.empty();
+    this.contentEl.createEl('h2', { text: t('Новая консультация') });
+
+    // --- Клиент: ввод с клавиатуры с подсказками + выбор из списка ---
+    const clientSetting = new Setting(this.contentEl).setName(t('Клиент'));
+    clientSetting.addText((tc) => {
+      this.clientInput = tc.inputEl;
+      tc.setPlaceholder(t('Введите имя клиента'));
+      tc.onChange((v) => {
+        this.draft.clientName = v;
+        this.draft.clientFile = null;
+        this.showClientSuggestions();
+      });
+    });
+    clientSetting.addButton((b) =>
+      b.setButtonText(t('Выбрать клиента')).onClick(() => {
+        const practice = `${this.plugin.settings.folderPractice}/Клиенты`;
+        new FilePickerModal(
+          this.app,
+          t('Выбрать клиента'),
+          (f) => f.path.startsWith(practice + '/'),
+          (f) => {
+            this.selectClient(f);
+          },
+        ).open();
+      }),
+    );
+    this.clientSuggestionsEl = this.contentEl.createEl('div', {
+      cls: 'pcrm-name-suggestions',
+    });
+    this.clientSuggestionsEl.hide();
+
+    new Setting(this.contentEl)
+      .setName(t('Дата'))
+      .addText((tc) => {
+        tc.inputEl.type = 'date';
+        tc.setValue(this.draft.date).onChange((v) => { this.draft.date = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Время начала'))
+      .addText((tc) => {
+        tc.inputEl.type = 'time';
+        tc.setValue(this.draft.time).onChange((v) => { this.draft.time = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Длительность (мин)'))
+      .addText((tc) => {
+        tc.inputEl.type = 'number';
+        tc.inputEl.min = '5';
+        tc.inputEl.max = '300';
+        tc.setValue(String(this.draft.duration)).onChange((v) => {
+          const n = parseInt(v, 10);
+          this.draft.duration = Number.isFinite(n) && n >= 5 && n <= 300 ? n : 50;
+        });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Формат'))
+      .addDropdown((dd) => {
+        for (const f of FORMATS) dd.addOption(f, t(f));
+        dd.setValue(this.draft.format).onChange((v) => { this.draft.format = v; });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Стоимость'))
+      .addText((tc) => {
+        tc.inputEl.inputMode = 'decimal';
+        tc.setPlaceholder(t('Например, 3500'));
+        tc.setValue(this.draft.cost);
+        tc.onChange((v) => { this.draft.cost = v.trim(); });
+      });
+
+    new Setting(this.contentEl)
+      .setName(t('Краткий запрос'))
+      .addTextArea((ta) => {
+        ta.inputEl.rows = 4;
+        this.requestInput = ta.inputEl;
+        ta.setValue(this.draft.request);
+        ta.onChange((v) => { this.draft.request = v; });
+      });
+
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t('Создать')).setCta().onClick(() => void this.submit()))
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+  }
+
+  /** Фиксирует выбранного клиента и подтягивает запрос из прошлой консультации. */
+  private selectClient(file: TFile): void {
+    this.draft.clientFile = file;
+    this.draft.clientName = file.basename;
+    if (this.clientInput) this.clientInput.value = file.basename;
+    this.hideClientSuggestions();
+    void this.applyPreviousRequest(file);
+  }
+
+  /** Показывает под полем клиента совпадающих клиентов по введённым символам. */
+  private showClientSuggestions(): void {
+    if (!this.clientSuggestionsEl || !this.clientInput) return;
+    const query = this.clientInput.value.trim().toLowerCase();
+    this.clientSuggestionsEl.empty();
+    if (query.length < 1) {
+      this.clientSuggestionsEl.hide();
+      return;
+    }
+    const clientsFolder = `${this.plugin.settings.folderPractice}/Клиенты`;
+    const matches = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => f.path.startsWith(clientsFolder + '/'))
+      .filter((f) => f.basename.toLowerCase().includes(query))
+      .slice(0, 7);
+
+    if (matches.length === 0) {
+      this.clientSuggestionsEl.hide();
+      return;
+    }
+    for (const file of matches) {
+      this.clientSuggestionsEl
+        .createEl('div', { cls: 'pcrm-suggestion-item', text: file.basename })
+        .addEventListener('click', () => {
+          this.selectClient(file);
+        });
+    }
+    this.clientSuggestionsEl.show();
+  }
+
+  private hideClientSuggestions(): void {
+    this.clientSuggestionsEl?.empty();
+    this.clientSuggestionsEl?.hide();
+  }
+
+  /**
+   * Заполняет «Краткий запрос» текстом из последней предыдущей
+   * консультации этого клиента. Текст остаётся редактируемым.
+   */
+  private async applyPreviousRequest(clientFile: TFile): Promise<void> {
+    const folder = `${this.plugin.settings.folderPractice}/Консультации`;
+    // Имя файла консультации: «ГГГГ-ММ-ДД ЧЧ-ММ Клиент» или «… Клиент (2)».
+    const stripSuffix = (base: string) => base.replace(/ \(\d+\)$/, '');
+    const candidates = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => f.path.startsWith(folder + '/'))
+      .filter((f) => stripSuffix(f.basename).endsWith(' ' + clientFile.basename))
+      .sort((a, b) => (a.basename < b.basename ? 1 : -1));
+    if (candidates.length === 0) return;
+
+    try {
+      const text = await this.app.vault.read(candidates[0]);
+      const marker = '## Краткий запрос';
+      const start = text.indexOf(marker);
+      if (start === -1) return;
+      let section = text.slice(start + marker.length);
+      const nextHeading = section.search(/\n##\s/);
+      if (nextHeading !== -1) section = section.slice(0, nextHeading);
+      section = section.replace(/^\s*\n/, '').replace(/\s+$/, '');
+      if (!section) return;
+
+      this.draft.request = section;
+      if (this.requestInput) this.requestInput.value = section;
+      new Notice(
+        t('Краткий запрос перенесён из предыдущей консультации ({0})', candidates[0].basename),
+      );
+    } catch (e) {
+      console.warn('[pCRM] предыдущая консультация не прочитана:', e);
+    }
+  }
+
+  /**
+   * Возвращает карточку клиента: выбранный файл либо файл,
+   * совпадающий с введённым именем по полному пути.
+   */
+  private resolveClient(): TFile | null {
+    if (this.draft.clientFile) return this.draft.clientFile;
+    const name = normalizeName(this.draft.clientName);
+    if (!name) return null;
+    const folder = `${this.plugin.settings.folderPractice}/Клиенты`;
+    return (
+      this.app.vault
+        .getMarkdownFiles()
+        .find((f) => f.path === `${folder}/${name}.md`) ?? null
+    );
+  }
+
+  private async submit(): Promise<void> {
+    const clientFile = this.resolveClient();
+    if (!clientFile) {
+      new Notice(t('Клиент не найден — сначала создайте его карточку'));
+      return;
+    }
+    const folder = `${this.plugin.settings.folderPractice}/Консультации`;
+    await this.plugin.ensureFolder(folder);
+
+    const clientName = clientFile.basename;
+    const time = (this.draft.time || '00:00').replace(':', '-');
+    let path = `${folder}/${this.draft.date} ${time} ${clientName}.md`;
+    let n = 2;
+    while (this.app.vault.getAbstractFileByPath(path)) {
+      path = `${folder}/${this.draft.date} ${time} ${clientName} (${n}).md`;
+      n++;
+    }
+
+    const tpl = await this.plugin.readTemplate(this.plugin.settings.templateConsultation);
+    if (!tpl) new Notice(t('Шаблон не найден — использован встроенный вид'));
+    const layout = tpl ?? CONSULTATION_FALLBACK;
+
+    const body = fill(layout, {
+      client: clientName,
+      date: this.draft.date,
+      time: this.draft.time || '00:00',
+      format: t(this.draft.format),
+      duration: String(this.draft.duration),
+      cost: this.draft.cost,
+      request: this.draft.request,
+    });
+
+    try {
+      const file = await this.app.vault.create(path, body);
+      this.plugin.markInternal();
+      new Notice(t('Консультация создана'));
+      this.close();
+      const leaf = this.app.workspace.getLeaf('tab');
+      if (leaf) await leaf.openFile(file);
+    } catch (e) {
+      console.error('[pCRM] не удалось создать консультацию:', e);
+    }
+  }
+}
+
+// ---------- Вкладка настроек ----------
+
+class PcrmSettingTab extends PluginSettingTab {
+  constructor(app: App, private plugin: PcrmPlugin) {
+    super(app, plugin);
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+    const s = this.plugin.settings;
+
+    new Setting(containerEl).setName(t('Настройки pCRM')).setHeading();
+
+    // --- Папки ---
+    new Setting(containerEl).setName(t('Папки')).setHeading();
+
+    const folderRow = (
+      titleKey: string,
+      descKey: string,
+      get: () => string,
+      set: (v: string) => void,
+    ) => {
+      new Setting(containerEl)
+        .setName(t(titleKey))
+        .setDesc(t(descKey))
+        .addText((tc) => {
+          tc.setValue(get()).onChange((v) => {
+            set(v);
+            void this.plugin.saveAll();
+          });
+        })
+        .addExtraButton((eb) =>
+          eb
+            .setIcon('folder')
+            .setTooltip(t('Папки'))
+            .onClick(() => {
+              new FolderPickerModal(this.app, (folder) => {
+                set(folder.path);
+                void this.plugin.saveAll();
+                this.display();
+              }).open();
+            }),
+        );
+    };
+
+    folderRow('Практика', 'Клиентские файлы и записи консультаций',
+      () => s.folderPractice, (v) => { s.folderPractice = v.trim() || 'Практика'; });
+    folderRow('Энциклопедия', 'Справочные материалы по методам и подходам',
+      () => s.folderEncyclopedia, (v) => { s.folderEncyclopedia = v.trim() || 'Энциклопедия'; });
+    folderRow('Ежедневник', 'Заметки дня и расписание',
+      () => s.folderJournal, (v) => { s.folderJournal = v.trim() || 'Ежедневник'; });
+
+    // --- Шаблоны ---
+    new Setting(containerEl).setName(t('Шаблоны')).setHeading();
+
+    const templateRow = (
+      titleKey: string,
+      descKey: string,
+      get: () => string,
+      set: (v: string) => void,
+    ) => {
+      new Setting(containerEl)
+        .setName(t(titleKey))
+        .setDesc(t(descKey))
+        .addText((tc) => {
+          tc.setValue(get()).onChange((v) => {
+            set(v);
+            void this.plugin.saveAll();
+          });
+        })
+        .addExtraButton((eb) =>
+          eb
+            .setIcon('file-text')
+            .setTooltip(t(titleKey))
+            .onClick(() => {
+              new FilePickerModal(this.app, t(titleKey), () => true, (file) => {
+                set(file.path);
+                void this.plugin.saveAll();
+                this.display();
+              }).open();
+            }),
+        );
+    };
+
+    templateRow('Шаблон клиента', 'Файл шаблона для новых клиентов',
+      () => s.templateClient, (v) => { s.templateClient = v; });
+    templateRow('Шаблон консультации', 'Файл шаблона для новых консультаций',
+      () => s.templateConsultation, (v) => { s.templateConsultation = v; });
+
+    // --- Главная страница ---
+    new Setting(containerEl).setName(t('Главная страница')).setHeading();
+
+    new Setting(containerEl)
+      .setName(t('Файл главной страницы'))
+      .setDesc(t('Заметка, открываемая при запуске и при отсутствии вкладок'))
+      .addText((tc) => {
+        tc.setValue(s.homePage).onChange((v) => {
+          s.homePage = v.trim();
+          void this.plugin.saveAll();
+        });
+      })
+      .addExtraButton((eb) =>
+        eb
+          .setIcon('home')
+          .setTooltip(t('Выбрать файл'))
+          .onClick(() => {
+            new FilePickerModal(this.app, t('Файл главной страницы'), () => true, (file) => {
+              s.homePage = file.path;
+              void this.plugin.saveAll();
+              this.display();
+            }).open();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('При запуске'))
+      .setDesc(t('Открывать главную страницу при запуске Obsidian'))
+      .addToggle((tg) =>
+        tg.setValue(s.homeOnStart).onChange((v) => {
+          s.homeOnStart = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Когда нет открытых вкладок'))
+      .setDesc(t('Открывать главную страницу, когда закрыта последняя вкладка'))
+      .addToggle((tg) =>
+        tg.setValue(s.homeOnEmpty).onChange((v) => {
+          s.homeOnEmpty = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    // --- Синхронизация ---
+    new Setting(containerEl).setName(t('Синхронизация')).setHeading();
+
+    new Setting(containerEl)
+      .setName(t('Сервер'))
+      .setDesc(t('Адрес сервера, например https://cloud.example.com'))
+      .addText((tc) =>
+        tc
+          .setPlaceholder('https://cloud.example.com')
+          .setValue(s.davServer)
+          .onChange((v) => {
+            s.davServer = v.trim();
+            void this.plugin.saveAll();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Имя пользователя'))
+      .setDesc(t('Логин Nextcloud'))
+      .addText((tc) =>
+        tc.setValue(s.davUser).onChange((v) => {
+          s.davUser = v.trim();
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Пароль приложения'))
+      .setDesc(t('Пароль учётной записи или пароль приложения Nextcloud'))
+      .addText((tc) => {
+        tc.inputEl.type = 'password';
+        tc.setValue(s.davPassword).onChange((v) => {
+          s.davPassword = v;
+          void this.plugin.saveAll();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('Папка на сервере'))
+      .setDesc(t('Имя папки в хранилище Nextcloud'))
+      .addText((tc) =>
+        tc.setValue(s.davFolder).onChange((v) => {
+          s.davFolder = v.trim() || 'ObsidianVault';
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Тест соединения'))
+      .setDesc(t('Проверить доступность сервера и авторизацию'))
+      .addButton((b) =>
+        b
+          .setButtonText(t('Тест соединения'))
+          .setCta()
+          .onClick(() => {
+            void this.plugin.testConnection().then((res) => {
+              new Notice(t(res.key, ...(res.vars || [])));
+              if (res.detail) console.warn('[pCRM] тест соединения:', res.detail);
+              this.display();
+            });
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Синхронизировать сейчас'))
+      .addButton((b) =>
+        b.setButtonText(t('Синхронизировать сейчас')).onClick(() => {
+          void this.plugin.syncNow(false).then(() => this.display());
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Сброс журнала синхронизации'))
+      .setDesc(t('Выгрузить все файлы заново при следующей синхронизации'))
+      .addButton((b) =>
+        b.setButtonText(t('Сбросить')).onClick(() => {
+          this.plugin.resetSyncState();
+          new Notice(t('Синхронизация выполнена'));
+        }),
+      );
+
+    const statusNames: Record<SyncStatus, string> = {
+      idle: this.plugin.isSyncConfigured() ? t('Готово') : t('Не настроено'),
+      ok: t('Готово'),
+      error: t('Ошибка'),
+      busy: t('Синхронизация…'),
+    };
+    containerEl
+      .createEl('p', { cls: 'pcrm-sync-status' })
+      .setText(t('Статус: {0}', statusNames[this.plugin.getSyncStatus()]));
+
+    new Setting(containerEl)
+      .setName(t('Интервал проверки, мин'))
+      .setDesc(t('Как часто проверять изменения (1–60)'))
+      .addSlider((sl) =>
+        sl
+          .setLimits(SYNC_MIN, SYNC_MAX, 1)
+          .setValue(s.syncIntervalMin)
+          .setDynamicTooltip()
+          .onChange((v) => {
+            s.syncIntervalMin = v;
+            void this.plugin.saveAll();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Автосинхронизация'))
+      .setDesc(t('Синхронизировать автоматически по интервалу и при изменениях'))
+      .addToggle((tg) =>
+        tg.setValue(s.autoSync).onChange((v) => {
+          s.autoSync = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    // --- О проекте ---
+    new Setting(containerEl).setName(t('О проекте')).setHeading();
+    containerEl.createEl('p', { text: t('pCRM — CRM для психолога внутри Obsidian') });
+    containerEl.createEl('p', {
+      text: t('Текущая версия: {0}', this.plugin.manifest.version),
+    });
+  }
+}
+
+// ---------- Плагин ----------
+
+export default class PcrmPlugin extends Plugin {
+  settings: PcrmSettings = Object.assign({}, DEFAULT_SETTINGS);
+
+  private syncTimerId: number | null = null;
+  private internalUntil = 0;
+  private lastSync: Record<string, number> = {};
+  private syncing = false;
+  private syncStatus: SyncStatus = 'idle';
+  private ensuredDirs = new Set<string>();
+  private homeOpening = false;
+
+  async onload(): Promise<void> {
+    await this.loadSettingsSafe();
+
+    // Маркер версии: по этой строке в консоли видно, какая сборка реально запущена.
+    console.log(`[pCRM] pCRM ${PLUGIN_VERSION} загружен`);
+
+    // 1. Интерфейс регистрируем первым: что бы ни случилось дальше,
+    //    лента, команды и вкладка настроек уже на месте.
+    this.addRibbonIcon('user-plus', t('Новый клиент'), () => {
+      new ClientModal(this.app, this).open();
+    });
+    this.addRibbonIcon('calendar-plus', t('Новая консультация'), () => {
+      new ConsultationModal(this.app, this).open();
+    });
+    this.addRibbonIcon('refresh-cw', t('Синхронизировать сейчас'), () => {
+      void this.syncNow(false);
+    });
+
+    this.addCommand({
+      id: 'new-client',
+      name: t('Новый клиент'),
+      callback: () => new ClientModal(this.app, this).open(),
+    });
+    this.addCommand({
+      id: 'new-consultation',
+      name: t('Новая консультация'),
+      callback: () => new ConsultationModal(this.app, this).open(),
+    });
+    this.addCommand({
+      id: 'sync-now',
+      name: t('Синхронизировать сейчас'),
+      callback: () => void this.syncNow(false),
+    });
+    this.addCommand({
+      id: 'open-home',
+      name: t('Открыть главную страницу'),
+      callback: () => void this.openHomePage(),
+    });
+
+    this.addSettingTab(new PcrmSettingTab(this.app, this));
+
+    this.watchVaultChanges();
+    this.watchEmptyWorkspace();
+    this.restartTimer();
+
+    // 2. Структура папок — асинхронно и с подстраховкой: сбой здесь
+    //    больше не может оборвать загрузку плагина.
+    if (typeof this.ensureStructure === 'function') {
+      void this.ensureStructure().catch((e) => {
+        console.error('[pCRM] ошибка создания структуры папок:', e);
+        new Notice(t('Не удалось создать структуру папок'));
+      });
+    } else {
+      console.error('[pCRM] ensureStructure недоступен — проверьте сборку main.js');
+    }
+
+    // 3. Главная страница при запуске — после полной готовности рабочей области.
+    this.app.workspace.onLayoutReady(() => {
+      if (this.settings.homeOnStart) void this.openHomePage();
+    });
+  }
+
+  onunload(): void {
+    if (this.syncTimerId !== null) {
+      window.clearInterval(this.syncTimerId);
+      this.syncTimerId = null;
+    }
+  }
+
+  // --- Главная страница ---
+
+  /** Открывает файл главной страницы в активной вкладке. */
+  async openHomePage(): Promise<void> {
+    const path = this.settings.homePage.trim();
+    if (!path) return;
+    if (this.homeOpening) return;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      console.warn(`[pCRM] файл главной страницы не найден: ${path}`);
+      return;
+    }
+    this.homeOpening = true;
+    try {
+      const leaf = this.app.workspace.getLeaf(false);
+      if (leaf) await leaf.openFile(file);
+    } catch (e) {
+      console.error('[pCRM] не удалось открыть главную страницу:', e);
+    } finally {
+      window.setTimeout(() => { this.homeOpening = false; }, 300);
+    }
+  }
+
+  /** Следит за опустением рабочего пространства: последняя закрытая вкладка. */
+  private watchEmptyWorkspace(): void {
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', () => {
+        window.setTimeout(() => this.openHomeIfEmpty(), 150);
+      }),
+    );
+  }
+
+  /** Открывает главную страницу, если активна пустая вкладка и заметок не открыто. */
+  private openHomeIfEmpty(): void {
+    if (!this.settings.homeOnEmpty) return;
+    const ws = this.app.workspace;
+    // Простая и надёжная проверка: активная вкладка — пустая, а markdown-вкладок нет.
+    const activeLeaf = (ws as unknown as { activeLeaf?: { view?: { getViewType?: () => string } } }).activeLeaf;
+    if (!activeLeaf?.view?.getViewType) return;
+    if (activeLeaf.view.getViewType() !== 'empty') return;
+    if (ws.getLeavesOfType('markdown').length > 0) return;
+    void this.openHomePage();
+  }
+
+  // --- Загрузка и сохранение настроек ---
+
+  private async loadSettingsSafe(): Promise<void> {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS);
+    try {
+      const data = (await this.loadData()) as Partial<PcrmSettings> | null;
+      if (data && typeof data === 'object') Object.assign(this.settings, data);
+    } catch (e) {
+      console.warn('[pCRM] не удалось прочитать data.json — применены настройки по умолчанию:', e);
+    }
+  }
+
+  /** Сохранение настроек с перезапуском таймера. Публично для вкладки настроек. */
+  async saveAll(): Promise<void> {
+    try {
+      await this.saveData(this.settings);
+    } catch (e) {
+      console.error('[pCRM] не удалось сохранить настройки:', e);
+    }
+    this.restartTimer();
+  }
+
+  // --- Таймеры и события хранилища ---
+
+  /** Перезапускает интервал автосинхронизации. Публично для вкладки настроек. */
+  restartTimer(): void {
+    if (this.syncTimerId !== null) {
+      window.clearInterval(this.syncTimerId);
+      this.syncTimerId = null;
+    }
+    if (!this.settings.autoSync) return;
+    const min = Math.min(SYNC_MAX, Math.max(SYNC_MIN, this.settings.syncIntervalMin || 10));
+    this.syncTimerId = this.registerInterval(
+      window.setInterval(() => void this.syncNow(true), min * 60 * 1000),
+    );
+  }
+
+  private watchVaultChanges(): void {
+    let pending = 0;
+    const schedule = () => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(() => this.scheduleFolderCheck(), 1500);
+    };
+    this.registerEvent(this.app.vault.on('create', () => schedule()));
+    this.registerEvent(this.app.vault.on('modify', () => schedule()));
+    this.registerEvent(this.app.vault.on('delete', () => schedule()));
+    this.registerEvent(this.app.vault.on('rename', () => schedule()));
+  }
+
+  /** Отложенная проверка хранилища с защитой от эха. Публично для обработчиков. */
+  scheduleFolderCheck(): void {
+    if (this.guardInternal()) return;
+    if (!this.isSyncConfigured()) return;
+    void this.syncNow(true);
+  }
+
+  // --- Защита от эха собственных изменений ---
+
+  /** true, пока окно «внутренних» изменений активно — внешний вызов считается эхом. */
+  guardInternal(): boolean {
+    return Date.now() < this.internalUntil;
+  }
+
+  /** Отмечает, что изменения созданы самим плагином, и назначает синк после окна эха. */
+  markInternal(): void {
+    this.internalUntil = Date.now() + INTERNAL_WINDOW_MS;
+    window.setTimeout(() => this.scheduleFolderCheck(), INTERNAL_WINDOW_MS + 200);
+  }
+
+  /** Сбрасывает снимок синхронизации и кеш папок сервера — следующая выгрузка станет полной. */
+  resetSyncState(): void {
+    this.lastSync = {};
+    this.ensuredDirs.clear();
+    this.syncStatus = 'idle';
+  }
+
+  /** Запоминает время последней выгрузки файла. */
+  recordSnapshot(path: string, mtime: number): void {
+    this.lastSync[path] = mtime;
+  }
+
+  // --- Работа с хранилищем ---
+
+  /** Читает файл шаблона, возвращает null, если шаблона нет. */
+  async readTemplate(path: string): Promise<string | null> {
+    try {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) return await this.app.vault.read(file);
+    } catch (e) {
+      console.warn('[pCRM] шаблон не прочитан:', e);
+    }
+    return null;
+  }
+
+  /** Создаёт папку хранилища рекурсивно; существующая и «уже созданная» — не ошибки. */
+  async ensureFolder(path: string): Promise<void> {
+    const clean = path.replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean) return;
+    const segments = clean.split('/');
+    let current = '';
+    for (const seg of segments) {
+      current = current ? current + '/' + seg : seg;
+      const f = this.app.vault.getAbstractFileByPath(current);
+      if (f instanceof TFolder) continue;
+      try {
+        await this.app.vault.createFolder(current);
+      } catch (e) {
+        const msg = String((e as Error)?.message || e);
+        // Папка уже есть (в т.ч. пока индекс не обновился) — это норма.
+        if (/already exists/i.test(msg)) continue;
+        if (this.app.vault.getAbstractFileByPath(current) instanceof TFolder) continue;
+        throw e;
+      }
+    }
+  }
+
+  /** Создаёт рабочую структуру папок. Публично вызывается из onload. */
+  async ensureStructure(): Promise<void> {
+    const s = this.settings;
+    const folders = [
+      s.folderPractice,
+      `${s.folderPractice}/Клиенты`,
+      `${s.folderPractice}/Консультации`,
+      s.folderEncyclopedia,
+      s.folderJournal,
+    ];
+    for (const folder of folders) await this.ensureFolder(folder);
+  }
+
+  // --- WebDAV / Nextcloud ---
+
+  /** Базовый адрес сервера: без хвоста /remote.php/webdav и лишних слэшей. */
+  private davBase(): string {
+    let base = (this.settings.davServer || '').trim();
+    if (!base) return '';
+    if (!/^https?:\/\//i.test(base)) base = 'https://' + base;
+    return base
+      .replace(/\/+$/, '')
+      .replace(/\/remote\.php\/webdav$/i, '');
+  }
+
+  private davUrl(path: string[]): string {
+    return `${this.davBase()}/remote.php/webdav/${encodeDavPath(path)}`;
+  }
+
+  isSyncConfigured(): boolean {
+    return Boolean(
+      this.settings.davServer.trim() && this.settings.davUser.trim() && this.settings.davPassword,
+    );
+  }
+
+  getSyncStatus(): SyncStatus {
+    return this.syncStatus;
+  }
+
+  /** HTTP-запрос к WebDAV с Basic-авторизацией (нативный, без CORS). */
+  async davRequest(
+    method: string,
+    path: string[],
+    body?: string | ArrayBuffer,
+    extra?: Record<string, string>,
+  ): Promise<{ status: number; text: string }> {
+    const headers: Record<string, string> = {
+      Authorization: basicAuth(this.settings.davUser, this.settings.davPassword),
+    };
+    if (typeof body === 'string') headers['Content-Type'] = 'application/xml';
+    if (body instanceof ArrayBuffer) headers['Content-Type'] = 'application/octet-stream';
+    Object.assign(headers, extra || {});
+    try {
+      const res = await requestUrl({
+        url: this.davUrl(path),
+        method,
+        headers,
+        body: body === undefined ? undefined : body,
+        throw: false,
+      });
+      return { status: res.status, text: res.text };
+    } catch (e) {
+      console.error('[pCRM] ошибка сети WebDAV:', e);
+      return { status: 0, text: String(e) };
+    }
+  }
+
+  /** Обёртка davRequest, возвращающая только текст ответа. */
+  async davText(
+    method: string,
+    path: string[],
+    body?: string | ArrayBuffer,
+    extra?: Record<string, string>,
+  ): Promise<string> {
+    return (await this.davRequest(method, path, body, extra)).text;
+  }
+
+  /**
+   * Рекурсивно создаёт папку на сервере (MKCOL), начиная с папки сервера.
+   * Возвращает false, только если сеть или сервер отказали по-настоящему.
+   */
+  private async davEnsureRemoteDir(segments: string[]): Promise<boolean> {
+    // Цепочка начинается с папки сервера: MKCOL не создаёт родителей,
+    // и без корня первый же запрос вернул бы 409.
+    const chain = [this.settings.davFolder || 'ObsidianVault', ...segments];
+    let built = '';
+    for (const seg of chain) {
+      built = built ? built + '/' + seg : seg;
+      if (this.ensuredDirs.has(built)) continue;
+      const res = await this.davRequest('MKCOL', built.split('/'));
+      // 201 создана; 200/405/301 — уже существует
+      if (res.status === 201 || res.status === 200 || res.status === 405 || res.status === 301) {
+        this.ensuredDirs.add(built);
+        continue;
+      }
+      // 409 — родитель мог создаться только что; одна повторная попытка
+      if (res.status === 409) {
+        await new Promise((r) => setTimeout(r, 300));
+        const retry = await this.davRequest('MKCOL', built.split('/'));
+        if (retry.status === 201 || retry.status === 200 || retry.status === 405 || retry.status === 301) {
+          this.ensuredDirs.add(built);
+          continue;
+        }
+      }
+      console.error(`[pCRM] не удалось создать папку на сервере ${built}: HTTP ${res.status}`);
+      return false;
+    }
+    return true;
+  }
+
+  /** Проверка соединения: корень WebDAV и папка на сервере. */
+  async testConnection(): Promise<{ ok: boolean; key: string; vars?: string[]; detail?: string }> {
+    if (!this.isSyncConfigured()) {
+      return { ok: false, key: 'Заполните сервер, имя пользователя и пароль' };
+    }
+
+    const root = await this.davRequest('PROPFIND', [], PROPFIND_BODY, { Depth: '0' });
+    if (root.status === 0) {
+      return { ok: false, key: 'Не удалось подключиться — проверьте адрес сервера и сеть', detail: root.text };
+    }
+    if (root.status === 401) {
+      return { ok: false, key: 'Ошибка авторизации (401) — проверьте имя пользователя и пароль' };
+    }
+    if (root.status !== 207 && root.status !== 200) {
+      return { ok: false, key: 'Сервер ответил кодом {0}', vars: [String(root.status)], detail: root.text };
+    }
+
+    const folder = this.settings.davFolder || 'ObsidianVault';
+    const probe = await this.davRequest('PROPFIND', [folder], PROPFIND_BODY, { Depth: '0' });
+    if (probe.status === 207 || probe.status === 200) {
+      return { ok: true, key: 'Соединение установлено' };
+    }
+    if (probe.status === 404) {
+      return {
+        ok: true,
+        key: 'Папка «{0}» на сервере не найдена — будет создана при первой синхронизации',
+        vars: [folder],
+      };
+    }
+    if (probe.status === 401) {
+      return { ok: false, key: 'Ошибка авторизации (401) — проверьте имя пользователя и пароль' };
+    }
+    return { ok: false, key: 'Сервер ответил кодом {0}', vars: [String(probe.status)], detail: probe.text };
+  }
+
+  /** Список клиентских файлов с сервера (по PROPFIND). */
+  async getClientFiles(): Promise<string[]> {
+    const folder = `${this.settings.folderPractice}/Клиенты`;
+    const res = await this.davRequest(
+      'PROPFIND',
+      [this.settings.davFolder, ...folder.split('/')],
+      PROPFIND_BODY,
+      { Depth: '1' },
+    );
+    if (res.status !== 207) return [];
+    const names: string[] = [];
+    const re = /<(?:[A-Za-z0-9]+:)?href>([^<]+)<\/(?:[A-Za-z0-9]+:)?href>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(res.text)) !== null) {
+      let href = m[1];
+      try {
+        href = decodeURIComponent(href);
+      } catch (e) {
+        // оставляем как есть, если ссылка некорректно закодирована
+      }
+      const tail = href.split('/').pop() || '';
+      if (tail.endsWith('.md')) names.push(tail);
+    }
+    return names;
+  }
+
+  /** Ручная или фоновая выгрузка новых и изменённых файлов на сервер. */
+  async syncNow(silent: boolean): Promise<void> {
+    if (!this.isSyncConfigured()) {
+      if (!silent) new Notice(t('Заполните сервер, имя пользователя и пароль'));
+      return;
+    }
+    if (this.syncing) return;
+    this.syncing = true;
+    this.syncStatus = 'busy';
+    try {
+      const dirs = [
+        this.settings.folderPractice,
+        this.settings.folderEncyclopedia,
+        this.settings.folderJournal,
+      ].map((d) => d.replace(/\/+$/g, ''));
+
+      const candidates = this.app.vault
+        .getFiles()
+        .filter((f) => dirs.some((dir) => f.path.startsWith(dir + '/')));
+      console.log(
+        `[pCRM] синхронизация: кандидатов ${candidates.length}, ` +
+          `сервер ${this.davBase()}, папка ${this.settings.davFolder}`,
+      );
+
+      let uploaded = 0;
+      let skipped = 0;
+      for (const file of candidates) {
+        if (this.lastSync[file.path] && file.stat.mtime <= this.lastSync[file.path]) {
+          skipped++;
+          continue;
+        }
+
+        // Путь папок файла: он уже начинается с рабочей папки,
+        // поэтому отдельный dir в начало добавлять не нужно.
+        const dirChain = file.path.split('/').slice(0, -1).filter((d) => d.length > 0);
+        if (!(await this.davEnsureRemoteDir(dirChain))) {
+          this.syncStatus = 'error';
+          continue;
+        }
+
+        const data = await this.app.vault.adapter.readBinary(file.path);
+        const res = await this.davRequest(
+          'PUT',
+          [this.settings.davFolder, ...file.path.split('/')],
+          data,
+        );
+        if (res.status === 200 || res.status === 201 || res.status === 204) {
+          this.recordSnapshot(file.path, file.stat.mtime);
+          uploaded++;
+        } else {
+          console.error(`[pCRM] не удалось загрузить ${file.path}: HTTP ${res.status}`);
+          this.syncStatus = 'error';
+        }
+      }
+      console.log(`[pCRM] выгружено ${uploaded}, пропущено без изменений ${skipped}`);
+      if (this.syncStatus !== 'error') this.syncStatus = 'ok';
+      if (!silent) {
+        new Notice(
+          uploaded > 0 ? t('Загружено файлов: {0}', uploaded) : t('Синхронизация выполнена'),
+        );
+      }
+    } catch (e) {
+      this.syncStatus = 'error';
+      console.error('[pCRM] синхронизация не выполнена:', e);
+      if (!silent) new Notice(t('Синхронизация не выполнена — проверьте соединение'));
+    } finally {
+      this.syncing = false;
+    }
+  }
+}
