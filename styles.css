@@ -28,10 +28,11 @@
 /* ---------- Телефон ---------- */
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 768px) {
-  /* Модалки плагина — почти во весь экран с прокруткой */
-  .pcrm-modal {
+  /* Модалки плагина — почти во весь экран с прокруткой.
+     Двойной класс повышает специфичность вместо !important */
+  .modal.pcrm-modal {
     min-width: unset;
-    width: calc(100% - 16px) !important;
+    width: calc(100% - 16px);
     max-height: calc(100% - 32px);
   }
 
@@ -116,10 +117,11 @@
 /* ---------- Планшет ---------- */
 
 @media (pointer: coarse) and (min-width: 769px) and (max-width: 1280px) {
-  /* Модалка — компактнее телефона, но уже десктопной */
-  .pcrm-modal {
+  /* Модалка — компактнее телефона, но уже десктопной.
+     Двойной класс повышает специфичность вместо !important */
+  .modal.pcrm-modal {
     min-width: unset;
-    width: calc(100% - 48px) !important;
+    width: calc(100% - 48px);
     max-width: 640px;
     max-height: calc(100% - 48px);
   }

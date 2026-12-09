@@ -61,7 +61,7 @@ interface PcrmJournal {
   remote: Record<string, number>;
 }
 
-const PLUGIN_VERSION = '1.3.23';
+const PLUGIN_VERSION = '1.3.24';
 const INTERNAL_WINDOW_MS = 5000;
 const SYNC_MIN = 1;
 const SYNC_MAX = 60;
@@ -1632,7 +1632,7 @@ export default class PcrmPlugin extends Plugin {
               delete this.journal.remote[path]; // вернём файл в фазе выгрузки
             } else if (this.settings.syncDeletes) {
               try {
-                await this.app.vault.trash(file, true);
+                await this.app.fileManager.trashFile(file);
                 removed++;
               } catch (e) {
                 console.error(`[pCRM] не удалось удалить локально ${path}:`, e);
