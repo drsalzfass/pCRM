@@ -82,8 +82,9 @@ export const DICT: Record<string, string> = {
 
   // Шаблоны
   'Шаблоны записаны: %1': 'Templates written: %1',
-  'Записывает шаблоны «Клиент» и «Консультация» заново':
-    'Rewrites «Client» and «Consultation» templates',
+  'Записывает шаблоны «Клиент», «Консультация» и «Ежедневник» заново':
+    'Rewrites «Client», «Consultation» and «Journal» templates',
+  'Шаблон ежедневника': 'Journal template',
 
   // Настройки
   'Язык интерфейса': 'Interface language',
@@ -110,7 +111,6 @@ export const DICT: Record<string, string> = {
   'Создать шаблоны': 'Create templates',
   'Шаблон клиента': 'Client template',
   'Шаблон консультации': 'Consultation template',
-  'Шаблон ежедневника': 'Daily template',
   'Синхронизация': 'Sync',
   'Включить синхронизацию': 'Enable sync',
   'Синхронизация рабочих папок через WebDAV': 'Sync work folders via WebDAV',

@@ -18,7 +18,9 @@ export interface CalendarItem {
 export class CalendarView extends ItemView {
   private year: number;
   private month: number; // 0–11
-  private dailyTimer: number | null = null;
+  /** Таймер отложенной перерисовки. Тип number | undefined — clearTimeout
+   *  не принимает null (ошибка TS2769), поэтому вместо null используем undefined. */
+  private renderTimer: number | undefined;
 
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) {
     super(leaf);
@@ -41,19 +43,52 @@ export class CalendarView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.contentEl.addClass('pcrm-calendar');
-    // авторендер при изменении заметок Ежедневника (дебаунс 300 мс)
-    this.registerEvent(
-      this.app.metadataCache.on('changed', (f: TFile) => {
-        if (!f.path.startsWith(this.plugin.settings.folderJournal + '/')) return;
-        if (this.dailyTimer !== null) window.clearTimeout(this.dailyTimer);
-        this.dailyTimer = window.setTimeout(() => void this.render(), 300);
-      }),
-    );
     await this.render();
+    // авторендер: изменилась заметка Ежедневника — перерисовать календарь
+    this.registerEvent(
+      this.app.metadataCache.on('changed', (file) => this.scheduleRedraw(file.path)),
+    );
   }
 
   async onClose(): Promise<void> {
+    if (this.renderTimer !== undefined) {
+      window.clearTimeout(this.renderTimer);
+      this.renderTimer = undefined;
+    }
     this.contentEl.empty();
+  }
+
+  /** Отложенная перерисовка с дебаунсом 300 мс, если изменился файл Ежедневника. */
+  private scheduleRedraw(path: string): void {
+    const root = this.plugin.settings.folderJournal;
+    const prefix = root.endsWith('/') ? root : root + '/';
+    if (!path.startsWith(prefix)) return;
+    if (this.renderTimer !== undefined) {
+      window.clearTimeout(this.renderTimer);
+    }
+    this.renderTimer = window.setTimeout(() => {
+      this.renderTimer = undefined;
+      void this.render();
+    }, 300);
+  }
+
+  /** Статус дня по заметке Ежедневника: 'none' — заметки нет (поле пустое),
+   *  'open' — есть незакрытые задачи, 'done' — все задачи выполнены
+   *  (или задач в заметке нет вовсе). Статус читается из кэша метаданных
+   *  Obsidian — без обращения к диску. */
+  private dailyStatus(date: string): 'none' | 'open' | 'done' {
+    const year = date.slice(0, 4);
+    const month = date.slice(5, 7);
+    const path = `${this.plugin.settings.folderJournal}/${year}/${month}/${date}.md`;
+    const file = this.app.metadataCache.getFirstLinkpathDest(path, '');
+    if (!(file instanceof TFile)) return 'none';
+    const cache = this.app.metadataCache.getFileCache(file);
+    const items = cache?.listItems ?? [];
+    for (const li of items) {
+      if (li.task == null) continue;
+      if (li.task !== 'x' && li.task !== 'X') return 'open';
+    }
+    return 'done';
   }
 
   private shiftMonth(delta: number): void {
@@ -121,22 +156,6 @@ export class CalendarView extends ItemView {
     return map;
   }
 
-  /** Статус ежедневника за день по кэшу метаданных (без чтения файлов):
-   *  '' — заметки нет; 'open' — есть незакрытые задачи; 'done' — все закрыты
-   *  или задач в заметке нет. */
-  private dailyStatus(date: string): '' | 'open' | 'done' {
-    const path = `${this.plugin.settings.folderJournal}/${date.slice(0, 4)}/${date}.md`;
-    const f = this.app.vault.getAbstractFileByPath(path);
-    if (!(f instanceof TFile)) return '';
-    const cache = this.app.metadataCache.getFileCache(f);
-    const items = cache?.listItems ?? [];
-    if (items.length === 0) return 'done';
-    for (const li of items) {
-      if (li.task && li.task !== 'x' && li.task !== 'X') return 'open';
-    }
-    return 'done';
-  }
-
   private async render(): Promise<void> {
     const root = this.contentEl;
     root.empty();
@@ -185,12 +204,8 @@ export class CalendarView extends ItemView {
       });
       cell.createDiv({ cls: 'pcrm-cal-daynum', text: String(d) });
       const st = this.dailyStatus(date);
-      if (st !== '') {
-        cell.createDiv({
-          cls: `pcrm-day-badge ${st === 'open' ? 'pcrm-day-alert' : 'pcrm-day-done'}`,
-          text: st === 'open' ? '!' : '★',
-        });
-      }
+      if (st === 'open') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-alert', text: '!' });
+      if (st === 'done') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-done', text: '★' });
       for (const item of byDay.get(date) ?? []) {
         cell
           .createDiv({

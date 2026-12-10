@@ -21,6 +21,36 @@ tags:
 ## Заметки
 `;
 
+export const DAILY_TEMPLATE = `---
+дата: {{дата}}
+дата создания: "{{дата создания}}"
+cssclasses: pcrm-daily
+tags:
+  - ежедневник
+---
+
+## Задачи
+
+- [ ] 
+- [ ] 
+- [ ] 
+- [ ] 
+- [ ] 
+
+## Заметки
+`;
+
+/** Добавляет «cssclasses: pcrm-daily» во frontmatter, если класс ещё не задан.
+ *  Без него оформление списка задач из styles.css не применяется. */
+export function ensureDailyCssClass(text: string): string {
+  if (/(^|\n)cssclass(es)?:/.test(text)) return text;
+  const open = text.match(/^---\r?\n/);
+  if (!open) return `cssclasses: pcrm-daily\n${text}`;
+  const close = text.indexOf('\n---', open[0].length);
+  if (close < 0) return text;
+  return `${text.slice(0, close + 1)}cssclasses: pcrm-daily\n${text.slice(close + 1)}`;
+}
+
 export const CONSULTATION_TEMPLATE = `---
 клиент: "[[{{клиент}}]]"
 дата консультации: {{дата}}
@@ -47,56 +77,6 @@ tags:
 
 ## Домашнее задание
 `;
-// ---------- Шаблон Ежедневника ----------
-
-export const DAILY_TEMPLATE = `---
-дата: {{дата}}
-дата создания: "{{дата создания}}"
-cssclasses: pcrm-daily
-tags:
-  - ежедневник
----
-
-## Задачи
-
-- [ ] 
-- [ ] 
-- [ ] 
-- [ ] 
-- [ ] 
-
-## Заметки
-`;
-
-/** Гарантирует cssclasses: pcrm-daily во frontmatter текста (шаблона или заметки).
- *  Класс не дублируется: если он уже есть строкой или списком — текст не меняется. */
-export function ensureDailyCssClass(text: string): string {
-  const cls = 'pcrm-daily';
-  const wrap = (t: string): string => `---\ncssclasses: ${cls}\n---\n\n${t}`;
-
-  if (!text.startsWith('---')) return wrap(text);
-
-  const m = text.match(/^---\n[\s\S]*?\n(?:---|\.\.\.)(?:\n|$)/);
-  if (!m) return wrap(text);
-
-  const fm = m[0];
-  const rest = text.slice(fm.length);
-
-  const hasClass = (block: string): boolean => {
-    // строка-форма: cssclasses: a, b
-    const lm = block.match(/^cssclasses:[^\n]*/m);
-    if (lm && lm[0].split(/[\s,]+/).slice(1).includes(cls)) return true;
-    // список-форма: cssclasses:\n  - a\n  - b
-    const ls = block.match(/^cssclasses:[ \t]*\n((?:[ \t]+-[^\n]*\n?)+)/m);
-    if (ls && ls[1].split('\n').some((it) => it.replace(/^[ \t]*-[ \t]*/, '').trim() === cls)) return true;
-    return false;
-  };
-
-  if (hasClass(fm)) return text;
-  // вставляем класс сразу после открывающего ---
-  return `---\ncssclasses: ${cls}\n${fm.slice(4)}${rest}`;
-}
-
 // ---------- Штампы синхронизации ----------
 /** m — локальное время изменения при последней синхронизации,
  *  r — время файла на сервере при последней синхронизации. */

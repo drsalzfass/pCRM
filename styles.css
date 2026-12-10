@@ -215,6 +215,7 @@
 }
 
 .pcrm-cal-day {
+  position: relative;
   min-height: 64px;
   border-radius: 6px;
   padding: 4px;
@@ -437,11 +438,34 @@
 .pcrm-form .pcrm-field-wide { width: 100%; }
 .pcrm-form .pcrm-field-wide .pcrm-textarea { min-height: 110px; }
 
-/* ---------- Ежедневник: значок статуса дня в календаре ---------- */
+/* ---------- Ежедневник: список задач ---------- */
+/* В режиме чтения задачи — это <li class="task-list-item"> внутри <ul>,
+   в живом предпросмотре — строки редактора .HyperMD-taskline.
+   Селекторы покрывают оба режима, иначе оформление применяется
+   только в одном из них. */
 
-.pcrm-cal-day {
-  position: relative;
+.pcrm-daily ul > li.task-list-item,
+.pcrm-daily .HyperMD-taskline {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding-top: 9px;
+  padding-bottom: 9px;
 }
+
+/* В режиме чтения у последней задачи линии внизу нет. */
+.pcrm-daily ul > li.task-list-item:last-child {
+  border-bottom: none;
+}
+
+/* Чекбокс отделяем от текста. */
+.pcrm-daily .task-list-item-checkbox,
+.pcrm-daily .HyperMD-taskline .task-list-item-checkbox {
+  margin-right: 8px;
+}
+
+/* ---------- Календарь: индикаторы статуса дня ---------- */
+/* Кружок с «!» — в заметке дня есть незакрытые задачи; жёлтая звезда —
+   все задачи выполнены (или задач нет). День без заметки остаётся пустым.
+   Цвета через переменные темы: светлая и тёмная подхватываются сами. */
 
 .pcrm-day-badge {
   position: absolute;
@@ -449,47 +473,21 @@
   right: 2px;
   width: 16px;
   height: 16px;
+  line-height: 16px;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  text-align: center;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1;
   pointer-events: none;
 }
 
-/* восклицательный знак — красный кружок */
 .pcrm-day-alert {
   background: var(--text-error, #e74c3c);
   color: #ffffff;
 }
 
-/* звезда — жёлтая, без кружка */
 .pcrm-day-done {
-  background: transparent;
   color: var(--text-warning, #f1c40f);
+  background: transparent;
   font-size: 13px;
-}
-
-/* ---------- Ежедневник: список задач ---------- */
-
-/* режим чтения */
-.pcrm-daily .task-list-item {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.2));
-}
-
-.pcrm-daily ul > li.task-list-item:last-child {
-  border-bottom: none;
-}
-
-.pcrm-daily .task-list-item input[type="checkbox"] {
-  margin-right: 8px;
-}
-
-/* живой предпросмотр */
-.pcrm-daily .HyperMD-taskline {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.2));
 }
