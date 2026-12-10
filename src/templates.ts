@@ -41,14 +41,45 @@ tags:
 `;
 
 /** Добавляет «cssclasses: pcrm-daily» во frontmatter, если класс ещё не задан.
- *  Без него оформление списка задач из styles.css не применяется. */
+ *  Без него оформление списка задач из styles.css не применяется.
+ *  Поддерживает однострочную («cssclasses: a, b») и списковую формы,
+ *  не создаёт дублей и не выносит класс за закрывающую черту frontmatter.
+ *  Позиции берутся из result.index (число) — обращений к possibly-undefined
+ *  match.index нет, поэтому ошибки TS18048 исключены по построению. */
 export function ensureDailyCssClass(text: string): string {
-  if (/(^|\n)cssclass(es)?:/.test(text)) return text;
-  const open = text.match(/^---\r?\n/);
-  if (!open) return `cssclasses: pcrm-daily\n${text}`;
+  const CLASS = 'pcrm-daily';
+  const open = text.match(/^---[ \t]*\r?\n/);
+  if (!open) {
+    if (/(^|\n)cssclass(?:es)?:[^\n]*\bpcrm-daily\b/.test(text)) return text;
+    return `cssclasses: ${CLASS}\n${text}`;
+  }
   const close = text.indexOf('\n---', open[0].length);
   if (close < 0) return text;
-  return `${text.slice(0, close + 1)}cssclasses: pcrm-daily\n${text.slice(close + 1)}`;
+  const fm = text.slice(open[0].length, close);
+  const key = /(^|\n)cssclass(?:es)?:/.exec(fm);
+  if (!key) {
+    // ключа нет — вставляем строку перед закрывающей чертой
+    return `${text.slice(0, close + 1)}cssclasses: ${CLASS}\n${text.slice(close + 1)}`;
+  }
+  // конец строки ключа ищем с конца совпадения: key.index может указывать
+  // на '\n', с которого началось совпадение — иначе найдём его же
+  const lineEnd = fm.indexOf('\n', key.index + key[0].length);
+  const keyLine = lineEnd < 0 ? fm.slice(key.index) : fm.slice(key.index, lineEnd);
+  const value = keyLine.slice(keyLine.indexOf(':') + 1);
+  if (/\S/.test(value)) {
+    // однострочная форма: дописываем класс в конец строки значения
+    if (keyLine.includes(CLASS)) return text;
+    const at = lineEnd < 0 ? fm.length : lineEnd;
+    const pos = open[0].length + at;
+    return `${text.slice(0, pos)}, ${CLASS}${text.slice(pos)}`;
+  }
+  // списковая форма: элемент уже есть?
+  const rest = lineEnd < 0 ? '' : fm.slice(lineEnd);
+  if (new RegExp(`(^|\\n)[ \\t]*-[ \\t]*${CLASS}\\b`).test(rest)) return text;
+  // при lineEnd < 0 ключ — последняя строка frontmatter: перевод строки
+  // после него принадлежит закрывающей черте, элемент вставляем после него
+  const at = lineEnd < 0 ? close + 1 : open[0].length + lineEnd + 1;
+  return `${text.slice(0, at)}  - ${CLASS}\n${text.slice(at)}`;
 }
 
 export const CONSULTATION_TEMPLATE = `---

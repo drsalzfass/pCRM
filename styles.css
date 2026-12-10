@@ -227,6 +227,21 @@
   background: var(--background-modifier-hover);
 }
 
+/* Подсветка дня: консультация — бледно-фиолетовый, свободный день —
+   бледно-зелёный, прошедший без консультации — бледно-серый.
+   Наведение мыши перекрывает подсветку стандартным hover-цветом. */
+.pcrm-cal-busy {
+  background: rgba(140, 100, 220, 0.14);
+}
+
+.pcrm-cal-free {
+  background: rgba(60, 170, 90, 0.12);
+}
+
+.pcrm-cal-past {
+  background: var(--background-secondary);
+}
+
 .pcrm-cal-empty,
 .pcrm-cal-empty:hover {
   background: transparent;
@@ -235,6 +250,11 @@
 
 .pcrm-cal-today-cell {
   border-color: var(--interactive-accent);
+}
+
+.pcrm-cal-selected {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 1px var(--interactive-accent);
 }
 
 .pcrm-cal-daynum {
@@ -490,4 +510,39 @@
   color: var(--text-warning, #f1c40f);
   background: transparent;
   font-size: 13px;
+}
+
+/* ---------- Календарь: инфоблок под сеткой ---------- */
+/* Консультации выбранного дня: время и клиент; клик открывает файл. */
+
+.pcrm-cal-info {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.pcrm-cal-info-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.pcrm-cal-info-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.pcrm-cal-info-item {
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.pcrm-cal-info-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-cal-info-empty {
+  color: var(--text-muted);
+  font-size: 12px;
 }

@@ -18,6 +18,8 @@ export interface CalendarItem {
 export class CalendarView extends ItemView {
   private year: number;
   private month: number; // 0–11
+  /** Выбранный день (ГГГГ-ММ-ДД): его консультации показывает инфоблок. */
+  private selected: string;
   /** Таймер отложенной перерисовки. Тип number | undefined — clearTimeout
    *  не принимает null (ошибка TS2769), поэтому вместо null используем undefined. */
   private renderTimer: number | undefined;
@@ -27,6 +29,7 @@ export class CalendarView extends ItemView {
     const now = moment();
     this.year = now.year();
     this.month = now.month();
+    this.selected = now.format('YYYY-MM-DD');
   }
 
   getViewType(): string {
@@ -199,8 +202,21 @@ export class CalendarView extends ItemView {
 
     for (let d = 1; d <= first.daysInMonth(); d++) {
       const date = moment({ year: this.year, month: this.month, day: d }).format('YYYY-MM-DD');
+      // подсветка: консультация — фиолетовый, свободный будущий/текущий —
+      // зелёный, прошедший без консультации — серый. Прошедший день
+      // с консультацией остаётся фиолетовым: встреча должна быть видна.
+      const hasConsult = (byDay.get(date)?.length ?? 0) > 0;
+      const tone = hasConsult
+        ? ' pcrm-cal-busy'
+        : date < today
+          ? ' pcrm-cal-past'
+          : ' pcrm-cal-free';
       const cell = grid.createDiv({
-        cls: 'pcrm-cal-day' + (date === today ? ' pcrm-cal-today-cell' : ''),
+        cls:
+          'pcrm-cal-day' +
+          (date === today ? ' pcrm-cal-today-cell' : '') +
+          (date === this.selected ? ' pcrm-cal-selected' : '') +
+          tone,
       });
       cell.createDiv({ cls: 'pcrm-cal-daynum', text: String(d) });
       const st = this.dailyStatus(date);
@@ -214,12 +230,18 @@ export class CalendarView extends ItemView {
           })
           .addEventListener('click', (e) => {
             e.stopPropagation();
+            this.selected = date;
+            void this.render();
             const leaf = this.app.workspace.getLeaf('tab');
             if (leaf) void leaf.openFile(item.file);
           });
       }
-      // клик по дню (мимо консультации) — заметка дня
-      cell.addEventListener('click', () => void this.plugin.openDailyNote(date));
+      // клик по дню — выбор дня и заметка Ежедневника
+      cell.addEventListener('click', () => {
+        this.selected = date;
+        void this.render();
+        void this.plugin.openDailyNote(date);
+      });
     }
 
     // добиваем последнюю строку пустыми ячейками
@@ -227,6 +249,30 @@ export class CalendarView extends ItemView {
     const tail = (7 - (total % 7)) % 7;
     for (let i = 0; i < tail; i++) {
       grid.createDiv({ cls: 'pcrm-cal-day pcrm-cal-empty' });
+    }
+
+    // --- инфоблок: консультации выбранного дня ---
+    const info = root.createDiv({ cls: 'pcrm-cal-info' });
+    const items = byDay.get(this.selected) ?? [];
+    const title = info.createDiv({ cls: 'pcrm-cal-info-title' });
+    title.setText(this.selected === today ? t('Сегодня') : this.selected);
+    if (!items.length) {
+      info.createDiv({ cls: 'pcrm-cal-info-empty', text: t('Консультаций нет') });
+    } else {
+      info.createDiv({ cls: 'pcrm-cal-info-label', text: t('Время консультации') });
+      for (const item of items) {
+        info
+          .createDiv({
+            cls: 'pcrm-cal-info-item',
+            text:
+              (item.time || t('Время не указано')) +
+              (item.client ? ' — ' + item.client : ''),
+          })
+          .addEventListener('click', () => {
+            const leaf = this.app.workspace.getLeaf('tab');
+            if (leaf) void leaf.openFile(item.file);
+          });
+      }
     }
   }
 }

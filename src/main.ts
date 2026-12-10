@@ -116,6 +116,8 @@ export default class PcrmPlugin extends Plugin {
         this.scheduleSync(15_000);
       }
       if (this.settings.showHomeOnStart) void this.openHomePage();
+      // календарь открывается в правой панели сам, если включён в настройках
+      if (this.settings.useCalendar) void this.activateCalendarView();
     });
   }
 
@@ -397,7 +399,8 @@ export default class PcrmPlugin extends Plugin {
     const date = data.дата || moment().format('YYYY-MM-DD');
     const time = data.время || moment().format('HH:mm');
     const name = `${date} ${time.replace(':', '-')}`;
-    const dir = `${this.settings.folderPractice}/Консультации`;
+    // Консультации раскладываются по годам и месяцам: «Консультации/ГГГГ/ММ/…»
+    const dir = `${this.settings.folderPractice}/Консультации/${date.slice(0, 4)}/${date.slice(5, 7)}`;
     let path = `${dir}/${name}.md`;
     let n = 2;
     while (this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
@@ -429,9 +432,17 @@ export default class PcrmPlugin extends Plugin {
     const dir = `${this.settings.folderPractice}/Консультации`;
     const folder = this.app.vault.getAbstractFileByPath(dir);
     if (!(folder instanceof TFolder)) return { request: '', result: '' };
-    const files = folder.children
-      .filter((c): c is TFile => c instanceof TFile && c.extension === 'md')
-      .sort((a, b) => b.basename.localeCompare(a.basename, 'ru'));
+    // Обход рекурсивный: после перехода на «ГГГГ/ММ» консультации лежат
+    // в подпапках, а старые плоские заметки тоже должны находиться.
+    const files: TFile[] = [];
+    const walk = (f: TFolder): void => {
+      for (const c of f.children) {
+        if (c instanceof TFolder) walk(c);
+        else if (c instanceof TFile && c.extension === 'md') files.push(c);
+      }
+    };
+    walk(folder);
+    files.sort((a, b) => b.basename.localeCompare(a.basename, 'ru'));
     for (const f of files) {
       try {
         // cachedRead асинхронен — await обязателен
