@@ -3,9 +3,9 @@ import {
   PluginSettingTab,
   Setting,
 } from 'obsidian';
-import { PLUGIN_VERSION } from './constants';
-import { t, setLanguage } from './i18n';
-import type PcrmPlugin from './main';
+import { PLUGIN_VERSION } from '../constants';
+import { t, setLanguage } from '../i18n';
+import type PcrmPlugin from '../main';
 
 // ---------- Настройки ----------
 
@@ -15,6 +15,7 @@ export interface PcrmSettings {
   useCalendar: boolean;
 
   folderPractice: string;
+  folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
   folderNotes: string;
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   useCalendar: true,
 
   folderPractice: 'Практика',
+  folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
   folderNotes: 'Заметки',

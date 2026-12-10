@@ -9,7 +9,7 @@ import {
 import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
 import { ConsultationFormData, ClientFormModal, ConsultationFormModal } from './modals';
-import { PcrmSettings, DEFAULT_SETTINGS, PcrmSettingTab } from './settings';
+import { PcrmSettings, DEFAULT_SETTINGS, PcrmSettingTab } from './views/settings';
 import { SyncService, Stamp } from './sync';
 import { CLIENT_TEMPLATE, CONSULTATION_TEMPLATE, DAILY_TEMPLATE, yamlValue, applyPlaceholders, frontmatterValue, sectionText, ensureDailyCssClass } from './templates';
 import { CalendarView } from './views/calendar';
@@ -160,6 +160,7 @@ export default class PcrmPlugin extends Plugin {
     const s = this.settings;
     const folders = [
       s.folderPractice,
+      s.folderProjects,
       `${s.folderPractice}/Клиенты`,
       `${s.folderPractice}/Консультации`,
       s.folderEncyclopedia,
@@ -213,6 +214,7 @@ export default class PcrmPlugin extends Plugin {
     parent?: (s: PcrmSettings) => string;
   }> = [
     { get: (s) => s.folderPractice, cls: 'practice' },
+    { get: (s) => s.folderProjects, cls: 'projects' },
     { get: (s) => s.folderEncyclopedia, cls: 'encyclopedia' },
     { get: (s) => s.folderJournal, cls: 'journal' },
     { get: (s) => s.folderNotes, cls: 'notes' },

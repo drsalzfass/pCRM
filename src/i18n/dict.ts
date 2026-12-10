@@ -110,6 +110,8 @@ export const DICT: Record<string, string> = {
   'Конспекты и выписки': 'Summaries and excerpts',
   'Обучение': 'Learning',
   'Лекции, семинары и тренинги': 'Lectures, seminars and trainings',
+  'Проекты': 'Projects',
+  'Проекты и рабочие задачи': 'Projects and work tasks',
   'Шаблоны': 'Templates',
   'Создать шаблоны': 'Create templates',
   'Шаблон клиента': 'Client template',

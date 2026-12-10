@@ -1,6 +1,6 @@
 {
   "name": "pcrm",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "CRM для частной психологической практики в Obsidian",
   "main": "main.js",
   "scripts": {

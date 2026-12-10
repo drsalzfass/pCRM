@@ -57,6 +57,7 @@ export class SyncService {
   private syncRoots(): string[] {
     return [
       this.plugin.settings.folderPractice,
+      this.plugin.settings.folderProjects,
       this.plugin.settings.folderEncyclopedia,
       this.plugin.settings.folderJournal,
       this.plugin.settings.folderNotes,
