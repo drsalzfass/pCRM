@@ -552,3 +552,26 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* ---------- Служебные папки: кнопка в проводнике ---------- */
+/* Кнопка в шапке проводника скрывает и показывает _ШАБЛОНЫ и _ФАЙЛЫ. */
+
+.pcrm-explorer-toggle {
+  color: var(--nav-item-color);
+  cursor: pointer;
+  opacity: 0.9;
+}
+
+.pcrm-explorer-toggle:hover {
+  opacity: 1;
+}
+
+/* активное состояние: папки скрыты */
+.pcrm-explorer-toggle.pcrm-toggle-active {
+  color: var(--interactive-accent);
+}
+
+/* скрытие служебных папок целиком, вместе с содержимым */
+body.pcrm-hide-service-folders .pcrm-service-folder {
+  display: none;
+}

@@ -23,6 +23,8 @@ export class CalendarView extends ItemView {
   /** Таймер отложенной перерисовки. Тип number | undefined — clearTimeout
    *  не принимает null (ошибка TS2769), поэтому вместо null используем undefined. */
   private renderTimer: number | undefined;
+  /** Консультации текущего месяца — кэш последней полной отрисовки. */
+  private lastByDay: Map<string, CalendarItem[]> = new Map();
 
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) {
     super(leaf);
@@ -47,9 +49,21 @@ export class CalendarView extends ItemView {
   async onOpen(): Promise<void> {
     this.contentEl.addClass('pcrm-calendar');
     await this.render();
-    // авторендер: изменилась заметка Ежедневника — перерисовать календарь
+    // авторендер: изменились заметки Ежедневника или консультации — перерисовать
     this.registerEvent(
       this.app.metadataCache.on('changed', (file) => this.scheduleRedraw(file.path)),
+    );
+    this.registerEvent(
+      this.app.vault.on('create', (f) => this.scheduleRedraw(f.path)),
+    );
+    this.registerEvent(
+      this.app.metadataCache.on('deleted', (f) => this.scheduleRedraw(f.path)),
+    );
+    this.registerEvent(
+      this.app.vault.on('rename', (f, oldPath) => {
+        this.scheduleRedraw(oldPath);
+        this.scheduleRedraw(f.path);
+      }),
     );
   }
 
@@ -61,11 +75,14 @@ export class CalendarView extends ItemView {
     this.contentEl.empty();
   }
 
-  /** Отложенная перерисовка с дебаунсом 300 мс, если изменился файл Ежедневника. */
+  /** Отложенная перерисовка с дебаунсом 300 мс, если изменился файл
+   *  Ежедневника или консультации. Посторонние файлы игнорируются. */
   private scheduleRedraw(path: string): void {
-    const root = this.plugin.settings.folderJournal;
-    const prefix = root.endsWith('/') ? root : root + '/';
-    if (!path.startsWith(prefix)) return;
+    const s = this.plugin.settings;
+    const prefixes = [s.folderJournal, `${s.folderPractice}/Консультации`].map(
+      (p) => (p.endsWith('/') ? p : p + '/'),
+    );
+    if (!prefixes.some((p) => path.startsWith(p))) return;
     if (this.renderTimer !== undefined) {
       window.clearTimeout(this.renderTimer);
     }
@@ -102,8 +119,10 @@ export class CalendarView extends ItemView {
   }
 
   /** Консультации текущего месяца по дням.
-   *  Дата берётся из имени файла («ГГГГ-ММ-ДД ЧЧ-ММ …»), при её отсутствии —
-   *  из frontmatter «дата»; время и клиент — из frontmatter. */
+   *  Дата в frontmatter («дата») — источник истины: она обновляется при
+   *  редактировании консультации, а имя файла может отставать от неё.
+   *  Время и клиент — из frontmatter; непрочитанные файлы пишут
+   *  предупреждение в консоль, а не пропадают молча. */
   private async itemsByMonth(): Promise<Map<string, CalendarItem[]>> {
     const map = new Map<string, CalendarItem[]>();
     const folder = `${this.plugin.settings.folderPractice}/Консультации`;
@@ -118,18 +137,23 @@ export class CalendarView extends ItemView {
       let time = '';
       const m = file.basename.match(/^(\d{4}-\d{2}-\d{2})(?: (\d{2})-(\d{2}))?/);
       if (m) {
-        if (!m[1].startsWith(monthPrefix)) continue;
         date = m[1];
         time = m[2] ? `${m[2]}:${m[3]}` : '';
       }
       let client = '';
       try {
-        const text = await this.app.vault.read(file);
-        if (!date) {
-          const dm = text.match(/^дата(?: консультации)?:\s*"?(\d{4}-\d{2}-\d{2})/m);
-          if (!dm || !dm[1].startsWith(monthPrefix)) continue;
-          date = dm[1];
+        const text = await this.app.vault.cachedRead(file);
+        // дата из frontmatter важнее имени файла
+        const fm = text.match(/^дата(?: консультации)?:\s*"?(\d{4}-\d{2}-\d{2})/m);
+        if (fm && fm[1] !== date) {
+          date = fm[1];
+          time = '';
         }
+        if (!date) {
+          console.warn('[pCRM] консультация без распознанной даты пропущена:', file.path);
+          continue;
+        }
+        if (!date.startsWith(monthPrefix)) continue;
         const tm = text.match(/^время(?: консультации)?:\s*"?(\d{1,2}:\d{2})/m);
         if (tm) time = ('0' + tm[1]).slice(-5);
         // клиент: [[Имя]] или клиент: "Имя"
@@ -138,7 +162,7 @@ export class CalendarView extends ItemView {
           text.match(/^клиент:\s*"?([^"\n[]+?)"?\s*$/im);
         if (cm) client = (cm[1] ?? '').trim();
       } catch (e) {
-        console.warn('[pCRM] консультация не прочитана:', e);
+        console.warn('[pCRM] консультация не прочитана:', file.path, e);
         continue;
       }
       const list = map.get(date) ?? [];
@@ -160,6 +184,9 @@ export class CalendarView extends ItemView {
   }
 
   private async render(): Promise<void> {
+    // данные сначала, DOM потом: параллельный запуск просто перезапишет вывод
+    const byDay = await this.itemsByMonth();
+    this.lastByDay = byDay;
     const root = this.contentEl;
     root.empty();
 
@@ -198,7 +225,6 @@ export class CalendarView extends ItemView {
     }
 
     const today = moment().format('YYYY-MM-DD');
-    const byDay = await this.itemsByMonth();
 
     for (let d = 1; d <= first.daysInMonth(); d++) {
       const date = moment({ year: this.year, month: this.month, day: d }).format('YYYY-MM-DD');
@@ -217,6 +243,7 @@ export class CalendarView extends ItemView {
           (date === today ? ' pcrm-cal-today-cell' : '') +
           (date === this.selected ? ' pcrm-cal-selected' : '') +
           tone,
+        attr: { 'data-date': date },
       });
       cell.createDiv({ cls: 'pcrm-cal-daynum', text: String(d) });
       const st = this.dailyStatus(date);
@@ -225,17 +252,17 @@ export class CalendarView extends ItemView {
       for (const item of byDay.get(date) ?? []) {
         cell
           .addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.selected = date;
-            void this.render();
+            // stopImmediatePropagation: не пускаем событие к обработчикам
+            // той же ячейки (иначе рендер запускался бы дважды)
+            e.stopImmediatePropagation();
+            this.selectDate(date);
             const leaf = this.app.workspace.getLeaf('tab');
             if (leaf) void leaf.openFile(item.file);
           });
       }
-      // клик по дню — выбор дня и заметка Ежедневника
+      // клик по дню — выбор дня и заметка Ежедневника (без полной перерисовки)
       cell.addEventListener('click', () => {
-        this.selected = date;
-        void this.render();
+        this.selectDate(date);
         void this.plugin.openDailyNote(date);
       });
     }
@@ -247,9 +274,27 @@ export class CalendarView extends ItemView {
       grid.createDiv({ cls: 'pcrm-cal-day pcrm-cal-empty' });
     }
 
-    // --- инфоблок: консультации выбранного дня ---
+    this.renderInfo();
+  }
+
+  /** Выбор дня без перерисовки панели: сдвигаем выделение ячейки
+   *  и пересобираем только инфоблок. */
+  private selectDate(date: string): void {
+    this.selected = date;
+    const prev = this.contentEl.querySelector('.pcrm-cal-selected');
+    if (prev) prev.removeClass('pcrm-cal-selected');
+    const cell = this.contentEl.querySelector(`.pcrm-cal-day[data-date="${date}"]`);
+    if (cell) cell.addClass('pcrm-cal-selected');
+    this.renderInfo();
+  }
+
+  /** Инфоблок: консультации выбранного дня. Пересобирается точечно. */
+  private renderInfo(): void {
+    const root = this.contentEl;
+    for (const old of Array.from(root.querySelectorAll('.pcrm-cal-info'))) old.remove();
     const info = root.createDiv({ cls: 'pcrm-cal-info' });
-    const items = byDay.get(this.selected) ?? [];
+    const today = moment().format('YYYY-MM-DD');
+    const items = this.lastByDay.get(this.selected) ?? [];
     const title = info.createDiv({ cls: 'pcrm-cal-info-title' });
     title.setText(this.selected === today ? t('Сегодня') : this.selected);
     if (!items.length) {
@@ -272,5 +317,3 @@ export class CalendarView extends ItemView {
     }
   }
 }
-
-// ---------- Плагин ----------

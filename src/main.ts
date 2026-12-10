@@ -5,6 +5,7 @@ import {
   TFile,
   TFolder,
   moment,
+  setIcon,
 } from 'obsidian';
 import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
@@ -26,6 +27,7 @@ export default class PcrmPlugin extends Plugin {
 
   private explorerObserver: MutationObserver | null = null;
   private iconTimer: number | null = null;
+  private emptyCheckTimer: number | null = null;
   private calendarRibbonEl: HTMLElement | null = null;
 
   async onload(): Promise<void> {
@@ -95,9 +97,7 @@ export default class PcrmPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('rename', (f, oldPath) => {
         if (this.isInternal()) return;
-        if (this.isSyncedPath(oldPath) || (f instanceof TFile && this.isSyncedPath(f.path))) {
-          this.scheduleSync();
-        }
+        this.scheduleSync();
       }),
     );
 
@@ -106,14 +106,23 @@ export default class PcrmPlugin extends Plugin {
       this.app.workspace.on('layout-change', () => this.scheduleIconDecorate()),
     );
 
+    // при закрытии последней вкладки открывается главная страница
+    this.registerEvent(
+      this.app.workspace.on('layout-change', () => this.scheduleEmptyWorkspaceCheck()),
+    );
+
     this.app.workspace.onLayoutReady(() => {
       void this.ensureStructure().then(() => {
         this.decorateExplorer();
         this.watchExplorer();
       });
+      // применяем сохранённое скрытие служебных папок и кнопку сразу при старте
+      this.refreshServiceFolders();
       this.startSyncTimer();
       if (this.settings.syncEnabled && this.settings.syncUrl.trim()) {
-        this.scheduleSync(15_000);
+        // задержка первого обмена берётся из настроек и зажимается в 3–60 с
+        const d = Math.min(Math.max(this.settings.syncStartDelaySeconds, 3), 60);
+        this.scheduleSync(d * 1000);
       }
       if (this.settings.showHomeOnStart) void this.openHomePage();
       // календарь открывается в правой панели сам, если включён в настройках
@@ -131,6 +140,12 @@ export default class PcrmPlugin extends Plugin {
     }
     this.explorerObserver?.disconnect();
     this.explorerObserver = null;
+    if (this.emptyCheckTimer !== null) {
+      window.clearTimeout(this.emptyCheckTimer);
+      this.emptyCheckTimer = null;
+    }
+    document.body.removeClass('pcrm-hide-service-folders');
+    document.querySelectorAll('.pcrm-explorer-toggle').forEach((el) => el.remove());
   }
 
   // ---------- Настройки ----------
@@ -140,6 +155,9 @@ export default class PcrmPlugin extends Plugin {
       | { settings?: Partial<PcrmSettings>; fileStamps?: Record<string, Stamp>; lastSync?: number }
       | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data?.settings ?? {});
+    // прежний интервал 15 мин приводится к новому диапазону 1–5 мин
+    if (this.settings.syncIntervalMinutes > 5) this.settings.syncIntervalMinutes = 5;
+    if (this.settings.syncIntervalMinutes < 1) this.settings.syncIntervalMinutes = 3;
     this.fileStamps = data?.fileStamps ?? {};
     this.lastSyncAt = data?.lastSync ?? 0;
     setLanguage(this.settings.language === 'en' ? 'en' : 'ru');
@@ -232,6 +250,7 @@ export default class PcrmPlugin extends Plugin {
     const leaf = this.app.workspace.getLeavesOfType('file-explorer')[0];
     if (!leaf) return;
     const container = leaf.view.containerEl;
+    this.applyServiceFolderHiding(container);
     const iconByPath = new Map<string, string>();
     for (const item of PcrmPlugin.FOLDER_ICONS) {
       const name = item.get(this.settings).trim();
@@ -271,6 +290,7 @@ export default class PcrmPlugin extends Plugin {
     if (this.iconTimer !== null) window.clearTimeout(this.iconTimer);
     this.iconTimer = window.setTimeout(() => {
       this.iconTimer = null;
+      this.addExplorerButton();
       this.decorateExplorer();
       this.watchExplorer();
     }, 150);
@@ -289,6 +309,71 @@ export default class PcrmPlugin extends Plugin {
   /** Переводит иконки заново — вызывается из настроек при смене имён папок. */
   refreshFolderIcons(): void {
     this.decorateExplorer();
+  }
+
+  // ---------- Служебные папки в проводнике ----------
+
+  /** Служебные папки, которые кнопка в проводнике скрывает и показывает. */
+  private static readonly SERVICE_FOLDERS = ['_ШАБЛОНЫ', '_ФАЙЛЫ'];
+
+  /** Добавляет кнопку скрытия/показа служебных папок в шапку проводника. */
+  private addExplorerButton(): void {
+    if (!this.settings.showServiceFolderButton) {
+      // переключатель выключен: кнопки не добавляем, существующие удаляем
+      document.querySelectorAll('.pcrm-explorer-toggle').forEach((el) => el.remove());
+      return;
+    }
+    for (const leaf of this.app.workspace.getLeavesOfType('file-explorer')) {
+      const view = leaf.view as unknown as { containerEl?: HTMLElement };
+      const actions = view.containerEl?.querySelector<HTMLElement>(
+        '.nav-action-buttons, .nav-buttons-container',
+      );
+      if (!actions || actions.querySelector('.pcrm-explorer-toggle')) continue;
+      const btn = actions.createDiv('clickable-icon nav-action-button pcrm-explorer-toggle');
+      btn.addEventListener('click', () => this.toggleServiceFolders());
+      this.updateExplorerButtons();
+    }
+  }
+
+  /** Переключает видимость служебных папок и запоминает состояние. */
+  private toggleServiceFolders(): void {
+    this.settings.hideServiceFolders = !this.settings.hideServiceFolders;
+    void this.saveAll();
+    this.refreshServiceFolders();
+  }
+
+  /** Применяет переключатель: класс на body, пометка папок и иконки кнопок. */
+  refreshServiceFolders(): void {
+    document.body.toggleClass('pcrm-hide-service-folders', this.settings.hideServiceFolders);
+    this.addExplorerButton();
+    this.decorateExplorer();
+    this.updateExplorerButtons();
+  }
+
+  /** Ставит иконку, подпись и подсветку на все кнопки в открытых проводниках. */
+  private updateExplorerButtons(): void {
+    const icon = this.settings.hideServiceFolders ? 'eye-off' : 'eye';
+    const key = this.settings.hideServiceFolders
+      ? 'Показать служебные папки'
+      : 'Скрыть служебные папки';
+    document.querySelectorAll<HTMLElement>('.pcrm-explorer-toggle').forEach((btn) => {
+      setIcon(btn, icon);
+      btn.setAttribute('aria-label', t(key));
+      btn.toggleClass('pcrm-toggle-active', this.settings.hideServiceFolders);
+    });
+  }
+
+  /** Помечает служебные папки классом; саму видимость управляет CSS. */
+  private applyServiceFolderHiding(container: HTMLElement): void {
+    const names = new Set(PcrmPlugin.SERVICE_FOLDERS.map((n) => n.toLowerCase()));
+    container.querySelectorAll<HTMLElement>('.nav-folder-title[data-path]').forEach((el) => {
+      const item = (el.closest('.tree-item') ?? el.closest('.nav-folder')) as HTMLElement | null;
+      const target = item ?? el;
+      target.toggleClass(
+        'pcrm-service-folder',
+        names.has((el.getAttribute('data-path') || '').toLowerCase()),
+      );
+    });
   }
 
   // ---------- Календарь ----------
@@ -323,6 +408,23 @@ export default class PcrmPlugin extends Plugin {
   }
 
   // ---------- Главная страница ----------
+
+  /** Отложенная на 50 мс проверка: если в рабочей области не осталось вкладок,
+   *  открывается главная страница плагина. Задержка нужна, чтобы дождаться
+   *  конца перестройки — событие layout-change приходит и во время закрытия. */
+  private scheduleEmptyWorkspaceCheck(): void {
+    if (this.emptyCheckTimer !== null) window.clearTimeout(this.emptyCheckTimer);
+    this.emptyCheckTimer = window.setTimeout(() => {
+      this.emptyCheckTimer = null;
+      const root = (this.app.workspace as unknown as { rootSplit?: unknown }).rootSplit;
+      const container = root
+        ? (root as unknown as { children?: unknown[]; split?: { children?: unknown[] } })
+        : undefined;
+      const children = container?.children ?? container?.split?.children;
+      if (!Array.isArray(children) || children.length > 0) return;
+      void this.openHomePage();
+    }, 50);
+  }
 
   async openHomePage(): Promise<void> {
     const ws = this.app.workspace;
@@ -369,8 +471,7 @@ export default class PcrmPlugin extends Plugin {
         'в терапии': data['в терапии'],
         дата: moment().format('YYYY-MM-DD'),
       });
-      this.markInternal();
-      await this.ensureFolder(dir);
+        await this.ensureFolder(dir);
       const file = await this.app.vault.create(path, content);
       const leaf = this.app.workspace.getLeaf('tab');
       if (leaf) await leaf.openFile(file);
@@ -420,7 +521,6 @@ export default class PcrmPlugin extends Plugin {
       'запрос многострочно': data.запрос,
       'ожидаемый результат многострочно': data['ожидаемый результат'],
     });
-    this.markInternal();
     await this.ensureFolder(dir);
     const file = await this.app.vault.create(path, content);
     const leaf = this.app.workspace.getLeaf('tab');
@@ -477,8 +577,7 @@ export default class PcrmPlugin extends Plugin {
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       try {
-        this.markInternal();
-        file = await this.app.vault.create(path, await this.dailyNoteContent(date));
+            file = await this.app.vault.create(path, await this.dailyNoteContent(date));
       } catch (e) {
         console.error(`[pCRM] не удалось создать заметку дня ${path}:`, e);
         return;
@@ -511,7 +610,6 @@ export default class PcrmPlugin extends Plugin {
 
   /** Перезаписывает шаблоны «Клиент» и «Консультация» встроенными версиями. */
   async createTemplateFiles(): Promise<void> {
-    this.markInternal();
     const targets: Array<[string, string]> = [
       [this.settings.templateClient, CLIENT_TEMPLATE],
       [this.settings.templateConsultation, CONSULTATION_TEMPLATE],
@@ -550,7 +648,6 @@ export default class PcrmPlugin extends Plugin {
   private onVaultChanged(file: TAbstractFile): void {
     if (this.isInternal()) return;
     if (!(file instanceof TFile)) return;
-    if (!this.isSyncedPath(file.path)) return;
     this.scheduleSync();
   }
 

@@ -1,7 +1,7 @@
 {
   "id": "pcrm",
   "name": "pCRM",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "minAppVersion": "1.7.2",
   "description": "CRM для частной психологической практики: клиенты, консультации, ежедневник, обучение, календарь и синхронизация.",
   "author": "Alice AI & Dr. Salzfass",

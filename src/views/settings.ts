@@ -1,26 +1,19 @@
-import {
-  App,
-  PluginSettingTab,
-  Setting,
-} from 'obsidian';
-import { PLUGIN_VERSION } from '../constants';
-import { t, setLanguage } from '../i18n';
+import { App, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../main';
-
-// ---------- Настройки ----------
+import { t } from '../i18n';
 
 export interface PcrmSettings {
-  language: string; // 'ru' | 'en'
+  language: 'ru' | 'en';
   showHomeOnStart: boolean;
   useCalendar: boolean;
 
   folderPractice: string;
+  folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
   folderNotes: string;
   folderBooks: string;
   folderLearning: string;
-  folderProjects: string;
   folderFiles: string;
 
   templateClient: string;
@@ -29,10 +22,15 @@ export interface PcrmSettings {
 
   syncEnabled: boolean;
   syncUrl: string;
-  syncFolder: string;
   syncUser: string;
   syncPassword: string;
+  syncFolder: string;
   syncIntervalMinutes: number;
+  syncStartDelaySeconds: number;
+  syncTwoWayDelete: boolean;
+
+  hideServiceFolders: boolean;
+  showServiceFolderButton: boolean;
 }
 
 export const DEFAULT_SETTINGS: PcrmSettings = {
@@ -41,68 +39,75 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   useCalendar: true,
 
   folderPractice: 'Практика',
+  folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
   folderNotes: 'Заметки',
   folderBooks: 'Книги',
   folderLearning: 'Обучение',
-  folderProjects: 'Проекты',
   folderFiles: '_ФАЙЛЫ',
 
   templateClient: '_ШАБЛОНЫ/Клиент.md',
   templateConsultation: '_ШАБЛОНЫ/Консультация.md',
-  templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
+  templateDaily: '_ШАБЛОНЫ/День.md',
 
   syncEnabled: false,
   syncUrl: '',
-  syncFolder: 'ObsidianVault',
   syncUser: '',
   syncPassword: '',
-  syncIntervalMinutes: 15,
+  syncFolder: 'pCRM',
+  syncIntervalMinutes: 3,
+  syncStartDelaySeconds: 10,
+  syncTwoWayDelete: true,
+
+  hideServiceFolders: false,
+  showServiceFolderButton: true,
 };
 
-// ---------- Шаблоны ----------
-
-// ---------- Вкладка настроек ----------
-
 export class PcrmSettingTab extends PluginSettingTab {
-  constructor(app: App, private plugin: PcrmPlugin) {
+  plugin: PcrmPlugin;
+
+  constructor(app: App, plugin: PcrmPlugin) {
     super(app, plugin);
+    this.plugin = plugin;
   }
 
   display(): void {
     const { containerEl } = this;
-    const s = this.plugin.settings;
     containerEl.empty();
+    const s = this.plugin.settings;
 
-    // --- Язык ---
+    // ---------- Общие ----------
+    containerEl.createEl('h2', { text: t('Общие') });
+
     new Setting(containerEl)
       .setName(t('Язык интерфейса'))
-      .addDropdown((dd) => {
-        dd.addOption('ru', t('Русский'));
-        dd.addOption('en', t('English'));
-        dd.setValue(s.language === 'en' ? 'en' : 'ru');
-        dd.onChange((v) => {
-          s.language = v;
-          setLanguage(v === 'en' ? 'en' : 'ru');
-          void this.plugin.saveAll();
-          this.display(); // перерисовать вкладку на выбранном языке
-        });
-      });
+      .setDesc(t('Русский или английский'))
+      .addDropdown((dd) =>
+        dd
+          .addOption('ru', t('Русский'))
+          .addOption('en', t('Английский'))
+          .setValue(s.language)
+          .onChange((v) => {
+            s.language = v === 'en' ? 'en' : 'ru';
+            void this.plugin.saveAll();
+            this.display();
+          }),
+      );
 
-    // --- Главная страница ---
-    new Setting(containerEl).setName(t('Главная страница')).setHeading();
     new Setting(containerEl)
-      .setName(t('Показывать главную страницу при запуске'))
+      .setName(t('Открывать главную страницу при запуске'))
+      .setDesc(t('Главная страница открывается сразу после старте Obsidian'))
       .addToggle((tg) =>
         tg.setValue(s.showHomeOnStart).onChange((v) => {
           s.showHomeOnStart = v;
           void this.plugin.saveAll();
         }),
       );
+
     new Setting(containerEl)
-      .setName(t('Использовать календарь'))
-      .setDesc(t('Боковая панель с месяцем и консультациями'))
+      .setName(t('Календарь'))
+      .setDesc(t('Показывать иконку календаря в ленте и открывать панель'))
       .addToggle((tg) =>
         tg.setValue(s.useCalendar).onChange((v) => {
           s.useCalendar = v;
@@ -111,166 +116,213 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
-    // --- Папки ---
-    new Setting(containerEl).setName(t('Папки')).setHeading();
-    this.folderRow(containerEl, 'Практика', 'Клиенты и консультации',
-      () => s.folderPractice, (v) => {
-        s.folderPractice = v.trim() || 'Практика';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Энциклопедия', 'Справочные материалы',
-      () => s.folderEncyclopedia, (v) => {
-        s.folderEncyclopedia = v.trim() || 'Энциклопедия';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Ежедневник', 'Заметки по дням',
-      () => s.folderJournal, (v) => {
-        s.folderJournal = v.trim() || 'Ежедневник';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Заметки', 'Свободные заметки',
-      () => s.folderNotes, (v) => {
-        s.folderNotes = v.trim() || 'Заметки';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Книги', 'Конспекты и выписки',
-      () => s.folderBooks, (v) => {
-        s.folderBooks = v.trim() || 'Книги';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Обучение', 'Лекции, семинары и тренинги',
-      () => s.folderLearning, (v) => {
-        s.folderLearning = v.trim() || 'Обучение';
-        this.plugin.refreshFolderIcons();
-      });
-    this.folderRow(containerEl, 'Проекты', 'Проекты и рабочие задачи',
-      () => s.folderProjects, (v) => {
-        s.folderProjects = v.trim() || 'Проекты';
-        this.plugin.refreshFolderIcons();
-      });
-    // _ФАЙЛЫ из настроек убрана: имя фиксируется в умолчаниях,
-    // папка по-прежнему создаётся и участвует в синхронизации.
+    // ---------- Папки ----------
+    containerEl.createEl('h2', { text: t('Папки') });
 
-    // --- Шаблоны ---
-    new Setting(containerEl).setName(t('Шаблоны')).setHeading();
+    const folderFields: Array<[keyof PcrmSettings, string, string]> = [
+      ['folderPractice', 'Практика', 'Основная папка клиентов и консультаций'],
+      ['folderProjects', 'Проекты', 'Рабочие проекты'],
+      ['folderEncyclopedia', 'Энциклопедия', 'Справочные заметки'],
+      ['folderJournal', 'Ежедневник', 'Заметки дня по датам'],
+      ['folderNotes', 'Заметки', 'Свободные заметки'],
+      ['folderBooks', 'Книги', 'Конспекты и выписки'],
+      ['folderLearning', 'Обучение', 'Лекции, семинары и тренинги'],
+      ['folderFiles', '_ФАЙЛЫ', 'Служебная папка вложений'],
+    ];
+    for (const [key, label, desc] of folderFields) {
+      new Setting(containerEl)
+        .setName(t(label))
+        .setDesc(t(desc))
+        .addText((tx) => {
+          tx.setValue(String(s[key])).onChange((v) => {
+            (s as unknown as Record<string, unknown>)[key] = v;
+            void this.plugin.saveAll();
+          });
+          tx.inputEl.addEventListener('blur', () => this.plugin.refreshFolderIcons());
+        });
+    }
+
     new Setting(containerEl)
-      .setName(t('Создать шаблоны'))
-      .setDesc(t('Записывает шаблоны «Клиент», «Консультация» и «Ежедневник» заново'))
-      .addButton((b) =>
-        b.setButtonText(t('Создать')).onClick(() => void this.plugin.createTemplateFiles()),
+      .setName(t('Служебные папки в проводнике'))
+      .setDesc(t('Скрывает и показывает папки _ШАБЛОНЫ и _ФАЙЛЫ в проводнике'))
+      .addToggle((tg) =>
+        tg.setValue(s.hideServiceFolders).onChange((v) => {
+          s.hideServiceFolders = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshServiceFolders();
+        }),
       );
-    this.textRow(containerEl, 'Шаблон клиента', () => s.templateClient, (v) => {
-      s.templateClient = v.trim() || '_ШАБЛОНЫ/Клиент.md';
-    });
-    this.textRow(containerEl, 'Шаблон консультации', () => s.templateConsultation, (v) => {
-      s.templateConsultation = v.trim() || '_ШАБЛОНЫ/Консультация.md';
-    });
-    this.textRow(containerEl, 'Шаблон ежедневника', () => s.templateDaily, (v) => {
-      s.templateDaily = v.trim() || '_ШАБЛОНЫ/Ежедневник.md';
-    });
 
-    // --- Синхронизация ---
-    new Setting(containerEl).setName(t('Синхронизация')).setHeading();
     new Setting(containerEl)
-      .setName(t('Включить синхронизацию'))
-      .setDesc(t('Синхронизация рабочих папок через WebDAV'))
+      .setName(t('Иконка скрытия служебных папок в проводнике'))
+      .setDesc(t('Показывает иконку-кнопку в верхней панели файлового менеджера'))
+      .addToggle((tg) =>
+        tg.setValue(s.showServiceFolderButton).onChange((v) => {
+          s.showServiceFolderButton = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshServiceFolders();
+        }),
+      );
+
+    // ---------- Шаблоны ----------
+    containerEl.createEl('h2', { text: t('Шаблоны') });
+
+    new Setting(containerEl)
+      .setName(t('Шаблон клиента'))
+      .setDesc(t('Путь к файлу шаблона заметки клиента'))
+      .addText((tx) =>
+        tx.setValue(s.templateClient).onChange((v) => {
+          s.templateClient = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Шаблон консультации'))
+      .setDesc(t('Путь к файлу шаблона консультации'))
+      .addText((tx) =>
+        tx.setValue(s.templateConsultation).onChange((v) => {
+          s.templateConsultation = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Шаблон дня'))
+      .setDesc(t('Путь к файлу шаблона заметки дня'))
+      .addText((tx) =>
+        tx.setValue(s.templateDaily).onChange((v) => {
+          s.templateDaily = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Перезаписать шаблоны встроенными'))
+      .setDesc(t('Заменяет файлы шаблонов актуальными встроенными версиями'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Записать')).onClick(() => {
+          void this.plugin.createTemplateFiles();
+        }),
+      );
+
+    // ---------- Синхронизация ----------
+    containerEl.createEl('h2', { text: t('Синхронизация') });
+
+    new Setting(containerEl)
+      .setName(t('Синхронизация включена'))
+      .setDesc(t('Обмен файлами с сервером по расписанию и по событиям'))
       .addToggle((tg) =>
         tg.setValue(s.syncEnabled).onChange((v) => {
           s.syncEnabled = v;
           void this.plugin.saveAll();
-          this.plugin.startSyncTimer();
-          if (v) this.plugin.scheduleSync(1000);
+          if (v) this.plugin.startSyncTimer();
         }),
       );
-    this.textRow(containerEl, 'Адрес сервера', () => s.syncUrl, (v) => {
-      s.syncUrl = v.trim();
-    }, 'https://nextcloud.example.com');
-    this.textRow(containerEl, 'Папка на сервере', () => s.syncFolder, (v) => {
-      s.syncFolder = v.trim().replace(/^\/+|\/+$/g, '');
-    }, 'ObsidianVault');
-    this.textRow(containerEl, 'Логин', () => s.syncUser, (v) => {
-      s.syncUser = v.trim();
-    });
+
     new Setting(containerEl)
-      .setName(t('Пароль'))
+      .setName(t('Адрес сервера'))
+      .setDesc(t('WebDAV-адрес без пути к папке-контейнеру'))
+      .addText((tx) =>
+        tx.setValue(s.syncUrl).onChange((v) => {
+          s.syncUrl = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Пользователь'))
+      .setDesc(t('Имя пользователя WebDAV'))
+      .addText((tx) =>
+        tx.setValue(s.syncUser).onChange((v) => {
+          s.syncUser = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Пароль приложения'))
+      .setDesc(t('Пароль или токен доступа к WebDAV'))
       .addText((tx) => {
-        tx.inputEl.type = 'password';
         tx.setValue(s.syncPassword).onChange((v) => {
           s.syncPassword = v;
+          void this.plugin.saveAll();
         });
+        tx.inputEl.setAttribute('type', 'password');
       });
+
     new Setting(containerEl)
-      .setName(t('Интервал синхронизации, мин'))
-      .addText((tx) => {
-        tx.inputEl.type = 'number';
+      .setName(t('Папка на сервере'))
+      .setDesc(t('Имя папки-контейнера на сервере; при смене журнал сбрасывается'))
+      .addText((tx) =>
+        tx.setValue(s.syncFolder).onChange((v) => {
+          const next = v.trim();
+          if (next === s.syncFolder) return;
+          s.syncFolder = next;
+          void this.plugin.resetSyncJournal();
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Интервал фоновой синхронизации, минут'))
+      .setDesc(t('От 1 до 5 минут; значения зажимаются в этот диапазон'))
+      .addText((tx) =>
         tx.setValue(String(s.syncIntervalMinutes)).onChange((v) => {
-          const n = parseInt(v, 10);
-          if (!Number.isNaN(n) && n >= 1) {
-            s.syncIntervalMinutes = n;
-            this.plugin.startSyncTimer();
-          }
-        });
-      });
+          const n = Math.min(Math.max(Math.round(Number(v) || 3), 1), 5);
+          s.syncIntervalMinutes = n;
+          tx.setValue(String(n));
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Задержка первого запуска, секунд'))
+      .setDesc(t('От 3 до 60 секунд после старта Obsidian'))
+      .addText((tx) =>
+        tx.setValue(String(s.syncStartDelaySeconds)).onChange((v) => {
+          const n = Math.min(Math.max(Math.round(Number(v) || 10), 3), 60);
+          s.syncStartDelaySeconds = n;
+          tx.setValue(String(n));
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Синхронизировать удаления'))
+      .setDesc(t('Удаление на одной стороне приводит к удалению на другой'))
+      .addToggle((tg) =>
+        tg.setValue(s.syncTwoWayDelete).onChange((v) => {
+          s.syncTwoWayDelete = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
     new Setting(containerEl)
       .setName(t('Проверить соединение'))
-      .addButton((b) =>
-        b.setButtonText(t('Проверить')).onClick(() => void this.plugin.testConnection()),
+      .setDesc(t('Выполняет тестовый запрос к серверу'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Проверить')).onClick(() => {
+          void this.plugin.testConnection();
+        }),
       );
+
     new Setting(containerEl)
       .setName(t('Синхронизировать сейчас'))
-      .setDesc(t('Выгрузить и загрузить изменения немедленно'))
-      .addButton((b) =>
-        b.setButtonText(t('Синхронизировать')).onClick(() => void this.plugin.syncNow(true)),
-      );
-    new Setting(containerEl)
-      .setName(t('Сбросить журнал обмена'))
-      .setDesc(t('Забыть отметки о состоянии файлов; следующая синхронизация сравнит всё заново'))
-      .addButton((b) =>
-        b.setButtonText(t('Сбросить')).onClick(() => void this.plugin.resetSyncJournal()),
+      .setDesc(t('Запускает обмен немедленно, без ожидания интервала'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Запустить')).onClick(() => {
+          void this.plugin.syncNow(true);
+        }),
       );
 
-    // --- О плагине ---
-    new Setting(containerEl).setName(t('О плагине')).setHeading();
-    const info = containerEl.createDiv({ cls: 'pcrm-about' });
-    info.createSpan({ text: `${t('Версия плагина')}: ${PLUGIN_VERSION}` });
-  }
-
-  /** Строка настроек с текстовым полем. */
-  private textRow(
-    containerEl: HTMLElement,
-    name: string,
-    get: () => string,
-    set: (v: string) => void,
-    placeholder = '',
-  ): void {
-    new Setting(containerEl).setName(t(name)).addText((tx) => {
-      if (placeholder) tx.setPlaceholder(placeholder);
-      tx.setValue(get()).onChange(set);
-    });
-  }
-
-  /** Строка настроек для папки: имя, описание, поле, проверка занятости. */
-  private folderRow(
-    containerEl: HTMLElement,
-    name: string,
-    desc: string,
-    get: () => string,
-    set: (v: string) => void,
-  ): void {
     new Setting(containerEl)
-      .setName(t(name))
-      .setDesc(t(desc))
-      .addText((tx) => {
-        tx.setValue(get()).onChange((v) => {
-          const val = v.trim();
-          tx.inputEl.toggleClass(
-            'pcrm-input-error',
-            FOLDER_ROW_TAKEN.has(val) && val !== get(),
-          );
-          set(v);
-        });
-      });
+      .setName(t('Сбросить журнал синхронизации'))
+      .setDesc(t('Полный обмен при следующем запуске: сравнение по содержимому'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Сбросить')).onClick(() => {
+          void this.plugin.resetSyncJournal();
+        }),
+      );
   }
 }
-
-export const FOLDER_ROW_TAKEN = new Set(['_ШАБЛОНЫ', '_ФАЙЛЫ']);
