@@ -1,8 +1,8 @@
 {
   "id": "pcrm",
   "name": "pCRM",
-  "version": "1.4.0",
-  "minAppVersion": "1.6.6",
+  "version": "1.4.2",
+  "minAppVersion": "1.7.2",
   "description": "CRM для частной психологической практики: клиенты, консультации, ежедневник, обучение, календарь и синхронизация.",
   "author": "pcrm",
   "isDesktopOnly": false

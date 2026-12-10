@@ -317,7 +317,7 @@ export default class PcrmPlugin extends Plugin {
       leaf = ws.getRightLeaf(false) ?? ws.getLeaf('tab');
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_CALENDAR, active: true });
     }
-    ws.revealLeaf(leaf);
+    void ws.revealLeaf(leaf);
   }
 
   // ---------- Главная страница ----------
@@ -329,7 +329,7 @@ export default class PcrmPlugin extends Plugin {
       leaf = ws.getLeaf('tab');
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     }
-    ws.revealLeaf(leaf);
+    void ws.revealLeaf(leaf);
   }
 
   // ---------- Клиенты и консультации ----------

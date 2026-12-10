@@ -218,7 +218,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     // --- О плагине ---
-    new Setting(containerEl).setName('pCRM').setHeading();
+    new Setting(containerEl).setName(t('О плагине')).setHeading();
     const info = containerEl.createDiv({ cls: 'pcrm-about' });
     info.createSpan({ text: `${t('Версия плагина')}: ${PLUGIN_VERSION}` });
   }

@@ -123,4 +123,5 @@ export const DICT: Record<string, string> = {
   'Пароль': 'Password',
   'Интервал синхронизации, мин': 'Sync interval, min',
   'Версия плагина': 'Plugin version',
+  'О плагине': 'About',
 };
