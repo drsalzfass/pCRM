@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../main';
-import { t } from '../i18n';
+import { t, setLanguage } from '../i18n';
 
 export interface PcrmSettings {
   language: 'ru' | 'en';
@@ -90,8 +90,10 @@ export class PcrmSettingTab extends PluginSettingTab {
           .setValue(s.language)
           .onChange((v) => {
             s.language = v === 'en' ? 'en' : 'ru';
+            setLanguage(s.language);
             void this.plugin.saveAll();
-            this.display();
+            this.plugin.refreshServiceFolders(); // подпись кнопки-глаза
+            this.display(); // перерисовать саму страницу настроек
           }),
       );
 
@@ -141,17 +143,6 @@ export class PcrmSettingTab extends PluginSettingTab {
           tx.inputEl.addEventListener('blur', () => this.plugin.refreshFolderIcons());
         });
     }
-
-    new Setting(containerEl)
-      .setName(t('Служебные папки в проводнике'))
-      .setDesc(t('Скрывает и показывает папки _ШАБЛОНЫ и _ФАЙЛЫ в проводнике'))
-      .addToggle((tg) =>
-        tg.setValue(s.hideServiceFolders).onChange((v) => {
-          s.hideServiceFolders = v;
-          void this.plugin.saveAll();
-          this.plugin.refreshServiceFolders();
-        }),
-      );
 
     new Setting(containerEl)
       .setName(t('Иконка скрытия служебных папок в проводнике'))

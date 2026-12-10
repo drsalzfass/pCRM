@@ -4,6 +4,7 @@ import {
   TAbstractFile,
   TFile,
   TFolder,
+  WorkspaceLeaf,
   moment,
   setIcon,
 } from 'obsidian';
@@ -28,6 +29,7 @@ export default class PcrmPlugin extends Plugin {
   private explorerObserver: MutationObserver | null = null;
   private iconTimer: number | null = null;
   private emptyCheckTimer: number | null = null;
+  private lastMeaningfulLeaves = -1;
   private calendarRibbonEl: HTMLElement | null = null;
 
   async onload(): Promise<void> {
@@ -95,7 +97,7 @@ export default class PcrmPlugin extends Plugin {
     this.registerEvent(this.app.vault.on('create', (f) => this.onVaultChanged(f)));
     this.registerEvent(this.app.vault.on('delete', (f) => this.onVaultChanged(f)));
     this.registerEvent(
-      this.app.vault.on('rename', (f, oldPath) => {
+      this.app.vault.on('rename', () => {
         if (this.isInternal()) return;
         this.scheduleSync();
       }),
@@ -409,28 +411,56 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Главная страница ----------
 
-  /** Отложенная на 50 мс проверка: если в рабочей области не осталось вкладок,
-   *  открывается главная страница плагина. Задержка нужна, чтобы дождаться
-   *  конца перестройки — событие layout-change приходит и во время закрытия. */
+  /** Отложенная проверка: если содержательных вкладок в рабочей области
+   *  не осталось — открывается главная. Пустым считается лист, который
+   *  входит в официальный список getLeavesOfType('empty'); тип вида
+   *  вручную не опрашивается — это работает на любой версии API. */
   private scheduleEmptyWorkspaceCheck(): void {
     if (this.emptyCheckTimer !== null) window.clearTimeout(this.emptyCheckTimer);
     this.emptyCheckTimer = window.setTimeout(() => {
       this.emptyCheckTimer = null;
-      const root = (this.app.workspace as unknown as { rootSplit?: unknown }).rootSplit;
-      const container = root
-        ? (root as unknown as { children?: unknown[]; split?: { children?: unknown[] } })
-        : undefined;
-      const children = container?.children ?? container?.split?.children;
-      if (!Array.isArray(children) || children.length > 0) return;
-      void this.openHomePage();
-    }, 50);
+      const ws = this.app.workspace;
+      const leaves = this.collectRootLeaves();
+      const empties = new Set<unknown>(ws.getLeavesOfType('empty'));
+      const meaningful = leaves.filter((l) => !empties.has(l)).length;
+      if (meaningful > 0) {
+        this.lastMeaningfulLeaves = meaningful;
+        return;
+      }
+      // пусто: главная открывается, только когда вкладки именно закрыли
+      // (если пусто было и до этого — например, новая пустая вкладка —
+      // рабочую область не трогаем)
+      if (this.lastMeaningfulLeaves > 0) {
+        this.lastMeaningfulLeaves = 0;
+        void this.openHomePage();
+      }
+    }, 300);
+  }
+
+  /** Собирает все листы рабочей области (корневого сплита) обходом дерева. */
+  private collectRootLeaves(): unknown[] {
+    const root = (this.app.workspace as unknown as { rootSplit?: unknown }).rootSplit;
+    const leaves: unknown[] = [];
+    if (!root || typeof root !== 'object') return leaves;
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as { children?: unknown; view?: unknown };
+      if (Array.isArray(n.children)) {
+        for (const c of n.children) walk(c);
+        return;
+      }
+      if (n.view) leaves.push(node);
+    };
+    walk(root);
+    return leaves;
   }
 
   async openHomePage(): Promise<void> {
     const ws = this.app.workspace;
     let leaf = ws.getLeavesOfType(VIEW_TYPE_PCRM_HOME)[0];
     if (!leaf) {
-      leaf = ws.getLeaf('tab');
+      // если в рабочей области осталась пустая вкладка — открываем главную в ней
+      leaf = ws.getLeavesOfType('empty')[0] ?? ws.getLeaf('tab');
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     }
     void ws.revealLeaf(leaf);
@@ -438,7 +468,6 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Клиенты и консультации ----------
 
-  /** Диалог создания клиента: имя → файл из шаблона. */
   /** Форма нового клиента: анкета, затем создание файла. */
   async createNewClient(): Promise<void> {
     new ClientFormModal(this.app, async (data) => {
@@ -471,7 +500,7 @@ export default class PcrmPlugin extends Plugin {
         'в терапии': data['в терапии'],
         дата: moment().format('YYYY-MM-DD'),
       });
-        await this.ensureFolder(dir);
+      await this.ensureFolder(dir);
       const file = await this.app.vault.create(path, content);
       const leaf = this.app.workspace.getLeaf('tab');
       if (leaf) await leaf.openFile(file);
@@ -577,7 +606,7 @@ export default class PcrmPlugin extends Plugin {
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       try {
-            file = await this.app.vault.create(path, await this.dailyNoteContent(date));
+        file = await this.app.vault.create(path, await this.dailyNoteContent(date));
       } catch (e) {
         console.error(`[pCRM] не удалось создать заметку дня ${path}:`, e);
         return;
@@ -634,6 +663,7 @@ export default class PcrmPlugin extends Plugin {
     new Notice(t('Шаблоны записаны: %1').replace('%1', String(written)));
     this.scheduleSync();
   }
+
   // ---------- Синхронизация ----------
 
   /** Подавляет реакцию синхронизации на изменения изнутри плагина. */
@@ -651,7 +681,6 @@ export default class PcrmPlugin extends Plugin {
     this.scheduleSync();
   }
 
-  /** Отложенный запуск синхронизации (защита от шквала событий). */
   // ---------- Синхронизация: обёртки над SyncService ----------
 
   scheduleSync(delayMs?: number): void {
