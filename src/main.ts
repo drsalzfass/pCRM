@@ -454,17 +454,29 @@ export default class PcrmPlugin extends Plugin {
     return { request: '', result: '' };
   }
 
-  /** Открывает заметку дня в «Ежедневнике»; при отсутствии — создаёт по шаблону. */
+  /** Открывает заметку дня в «Ежедневнике»; при отсутствии — создаёт по шаблону
+   *  в подпапке года: Ежедневник/ГГГГ/ГГГГ-ММ-ДД.md. */
   async openDailyNote(date: string): Promise<void> {
     const year = date.slice(0, 4);
     const folder = `${this.settings.folderJournal}/${year}`;
-    await this.ensureFolder(folder);
+    try {
+      await this.ensureFolder(folder);
+    } catch (e) {
+      console.error(`[pCRM] не удалось создать папку ${folder}:`, e);
+      return;
+    }
     const path = `${folder}/${date}.md`;
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       try {
+        const tpl = await this.readDailyTemplate();
+        const now = moment().format('YYYY-MM-DD HH:mm');
+        const content = applyPlaceholders(tpl, {
+          'дата создания': now,
+          'дата': date,
+        });
         this.markInternal();
-        file = await this.app.vault.create(path, await this.dailyNoteContent(date));
+        file = await this.app.vault.create(path, ensureDailyCssClass(content));
       } catch (e) {
         console.error(`[pCRM] не удалось создать заметку дня ${path}:`, e);
         return;
@@ -475,27 +487,23 @@ export default class PcrmPlugin extends Plugin {
     this.scheduleSync();
   }
 
-  /** Текст заметки дня: шаблон из настроек, при недоступности — встроенный.
-   *  Класс pcrm-daily добавляется в frontmatter, если его там нет, —
-   *  иначе оформление списка задач из styles.css не применяется. */
-  async dailyNoteContent(date: string): Promise<string> {
-    let text = '';
-    try {
-      text = await this.app.vault.adapter.read(this.settings.templateDaily);
-    } catch {
-      text = '';
+  /** Читает шаблон ежедневника из настроек; при отсутствии или пустоте — встроенный. */
+  private async readDailyTemplate(): Promise<string> {
+    const f = this.app.vault.getAbstractFileByPath(this.settings.templateDaily);
+    if (f instanceof TFile) {
+      try {
+        const text = await this.app.vault.read(f);
+        if (text.trim().length > 0) return text;
+      } catch (e) {
+        console.warn('[pCRM] шаблон ежедневника не прочитан, используется встроенный:', e);
+      }
     }
-    if (!text.trim()) text = DAILY_TEMPLATE;
-    text = applyPlaceholders(text, {
-      'дата': date,
-      'дата создания': moment().format('YYYY-MM-DD HH:mm'),
-    });
-    return ensureDailyCssClass(text);
+    return DAILY_TEMPLATE;
   }
 
   // ---------- Шаблоны ----------
 
-  /** Перезаписывает шаблоны «Клиент» и «Консультация» встроенными версиями. */
+  /** Перезаписывает шаблоны «Клиент», «Консультация» и «Ежедневник» встроенными версиями. */
   async createTemplateFiles(): Promise<void> {
     this.markInternal();
     const targets: Array<[string, string]> = [
@@ -524,7 +532,6 @@ export default class PcrmPlugin extends Plugin {
   }
   // ---------- Синхронизация ----------
 
-  /** Подавляет реакцию синхронизации на изменения изнутри плагина. */
   markInternal(ms = 5000): void {
     this.internalUntil = Math.max(this.internalUntil, Date.now() + ms);
   }

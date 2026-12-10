@@ -437,26 +437,59 @@
 .pcrm-form .pcrm-field-wide { width: 100%; }
 .pcrm-form .pcrm-field-wide .pcrm-textarea { min-height: 110px; }
 
-/* ---------- Ежедневник: список задач ---------- */
-/* В режиме чтения задачи — это <li class="task-list-item"> внутри <ul>,
-   в живом предпросмотре — строки редактора .HyperMD-taskline.
-   Селекторы покрывают оба режима, иначе оформление применяется
-   только в одном из них. */
+/* ---------- Ежедневник: значок статуса дня в календаре ---------- */
 
-.pcrm-daily ul > li.task-list-item,
-.pcrm-daily .HyperMD-taskline {
-  border-bottom: 1px solid var(--background-modifier-border);
-  padding-top: 9px;
-  padding-bottom: 9px;
+.pcrm-cal-day {
+  position: relative;
 }
 
-/* В режиме чтения у последней задачи линии внизу нет. */
+.pcrm-day-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* восклицательный знак — красный кружок */
+.pcrm-day-alert {
+  background: var(--text-error, #e74c3c);
+  color: #ffffff;
+}
+
+/* звезда — жёлтая, без кружка */
+.pcrm-day-done {
+  background: transparent;
+  color: var(--text-warning, #f1c40f);
+  font-size: 13px;
+}
+
+/* ---------- Ежедневник: список задач ---------- */
+
+/* режим чтения */
+.pcrm-daily .task-list-item {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.2));
+}
+
 .pcrm-daily ul > li.task-list-item:last-child {
   border-bottom: none;
 }
 
-/* Чекбокс отделяем от текста. */
-.pcrm-daily .task-list-item-checkbox,
-.pcrm-daily .HyperMD-taskline .task-list-item-checkbox {
+.pcrm-daily .task-list-item input[type="checkbox"] {
   margin-right: 8px;
+}
+
+/* живой предпросмотр */
+.pcrm-daily .HyperMD-taskline {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.2));
 }

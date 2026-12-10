@@ -146,7 +146,7 @@ export class PcrmSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName(t('Шаблоны')).setHeading();
     new Setting(containerEl)
       .setName(t('Создать шаблоны'))
-      .setDesc(t('Записывает шаблоны «Клиент», «Консультация» и «Ежедневник» заново'))
+      .setDesc(t('Записывает шаблоны «Клиент» и «Консультация» заново'))
       .addButton((b) =>
         b.setButtonText(t('Создать')).onClick(() => void this.plugin.createTemplateFiles()),
       );
