@@ -1,9 +1,17 @@
 import esbuild from "esbuild";
 import process from "process";
+import builtins from "builtin-modules";
 
-const production = process.argv[2] === "production";
+const banner = `/*
+pCRM — CRM для частной психологической практики.
+Версия из manifest.json.
+*/
+`;
+
+const prod = process.argv[2] === "production";
 
 const context = await esbuild.context({
+  banner: { js: banner },
   entryPoints: ["src/main.ts"],
   bundle: true,
   external: [
@@ -18,20 +26,22 @@ const context = await esbuild.context({
     "@codemirror/state",
     "@codemirror/view",
     "@lezer/common",
-    "@lezer/highlight"
+    "@lezer/highlight",
+    "@lezer/lr",
+    ...builtins,
   ],
   format: "cjs",
   target: "es2020",
   logLevel: "info",
-  sourcemap: production ? false : "inline",
+  sourcemap: prod ? false : "inline",
   treeShaking: true,
   outfile: "main.js",
-  minify: production
+  minify: prod,
 });
 
-if (production) {
+if (prod) {
   await context.rebuild();
-  await context.dispose();
+  process.exit(0);
 } else {
   await context.watch();
 }
