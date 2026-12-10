@@ -108,7 +108,7 @@ export class CalendarView extends ItemView {
     const map = new Map<string, CalendarItem[]>();
     const folder = `${this.plugin.settings.folderPractice}/Консультации`;
     const prefix = folder + '/';
-    const monthPrefix = `${this.year}-${("0"+(this.month+1)).slice(-2)}-`;
+    const monthPrefix = `${this.year}-${('0' + (this.month + 1)).slice(-2)}-`;
     const files = this.app.vault
       .getMarkdownFiles()
       .filter((f) => f.path.startsWith(prefix));

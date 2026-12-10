@@ -15,12 +15,12 @@ export interface PcrmSettings {
   useCalendar: boolean;
 
   folderPractice: string;
-  folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
   folderNotes: string;
   folderBooks: string;
   folderLearning: string;
+  folderProjects: string;
   folderFiles: string;
 
   templateClient: string;
@@ -29,6 +29,7 @@ export interface PcrmSettings {
 
   syncEnabled: boolean;
   syncUrl: string;
+  syncFolder: string;
   syncUser: string;
   syncPassword: string;
   syncIntervalMinutes: number;
@@ -40,12 +41,12 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   useCalendar: true,
 
   folderPractice: 'Практика',
-  folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
   folderNotes: 'Заметки',
   folderBooks: 'Книги',
   folderLearning: 'Обучение',
+  folderProjects: 'Проекты',
   folderFiles: '_ФАЙЛЫ',
 
   templateClient: '_ШАБЛОНЫ/Клиент.md',
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
 
   syncEnabled: false,
   syncUrl: '',
+  syncFolder: 'ObsidianVault',
   syncUser: '',
   syncPassword: '',
   syncIntervalMinutes: 15,
@@ -141,6 +143,11 @@ export class PcrmSettingTab extends PluginSettingTab {
         s.folderLearning = v.trim() || 'Обучение';
         this.plugin.refreshFolderIcons();
       });
+    this.folderRow(containerEl, 'Проекты', 'Проекты и рабочие задачи',
+      () => s.folderProjects, (v) => {
+        s.folderProjects = v.trim() || 'Проекты';
+        this.plugin.refreshFolderIcons();
+      });
     // _ФАЙЛЫ из настроек убрана: имя фиксируется в умолчаниях,
     // папка по-прежнему создаётся и участвует в синхронизации.
 
@@ -175,9 +182,12 @@ export class PcrmSettingTab extends PluginSettingTab {
           if (v) this.plugin.scheduleSync(1000);
         }),
       );
-    this.textRow(containerEl, 'Адрес сервера (WebDAV)', () => s.syncUrl, (v) => {
+    this.textRow(containerEl, 'Адрес сервера', () => s.syncUrl, (v) => {
       s.syncUrl = v.trim();
-    }, t('Например: https://dav.example.com/dav/'));
+    }, 'https://nextcloud.example.com');
+    this.textRow(containerEl, 'Папка на сервере', () => s.syncFolder, (v) => {
+      s.syncFolder = v.trim().replace(/^\/+|\/+$/g, '');
+    }, 'ObsidianVault');
     this.textRow(containerEl, 'Логин', () => s.syncUser, (v) => {
       s.syncUser = v.trim();
     });

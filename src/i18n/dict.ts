@@ -74,6 +74,9 @@ export const DICT: Record<string, string> = {
   'Проверить': 'Test',
   'Соединение установлено': 'Connection established',
   'Ошибка соединения: %1': 'Connection error: %1',
+  'Папка на сервере не найдена — будет создана при первой синхронизации':
+    'Server folder not found — it will be created on first sync',
+  'папка уже существует': 'folder already exists',
   'Синхронизировать': 'Sync',
   'Выгрузить и загрузить изменения немедленно':
     'Upload and download changes immediately',
@@ -121,6 +124,7 @@ export const DICT: Record<string, string> = {
   'Синхронизация рабочих папок через WebDAV': 'Sync work folders via WebDAV',
   'Адрес сервера (WebDAV)': 'Server URL (WebDAV)',
   'Например: https://dav.example.com/dav/': 'e.g. https://dav.example.com/dav/',
+  'Папка на сервере': 'Server folder',
   'Логин': 'Username',
   'Пароль': 'Password',
   'Интервал синхронизации, мин': 'Sync interval, min',

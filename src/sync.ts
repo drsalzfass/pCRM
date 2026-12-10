@@ -34,6 +34,25 @@ export interface DavResponse {
  * Сервис синхронизации WebDAV. Вынесен из плагина, чтобы main.ts оставался
  * обзорным: состояние обмена (таймеры, очередь) живёт здесь, штампы файлов — в плагине.
  */
+/**
+ * Собирает WebDAV-адрес. Если указан домен (или домен с подпапкой) —
+ * достраивает путь до DAV-эндпоинта Nextcloud по имени пользователя.
+ * Полный адрес (с remote.php/dav, dav или webdav в пути) не меняется.
+ */
+export function davEndpoint(url: string, user: string): string {
+  let u = (url || '').trim().replace(/\/+$/, '');
+  if (!u) return '';
+  if (/\/(remote\.php\/dav|dav|webdav)(\/|$)/.test(u)) return u;
+  const m = u.match(/^(https?:\/\/[^/]+)(\/.*)?$/);
+  if (!m) return u;
+  const host = m[1];
+  const sub = (m[2] || '').replace(/^\/+|\/+$/g, '');
+  const parts = [sub, 'remote.php/dav/files'].filter(Boolean);
+  const name = (user || '').trim().replace(/^\/+|\/+$/g, '');
+  if (name) parts.push(name);
+  return `${host}/${parts.join('/')}`;
+}
+
 export class SyncService {
   private syncing = false;
   private syncQueued = false;
@@ -57,12 +76,12 @@ export class SyncService {
   private syncRoots(): string[] {
     return [
       this.plugin.settings.folderPractice,
-      this.plugin.settings.folderProjects,
       this.plugin.settings.folderEncyclopedia,
       this.plugin.settings.folderJournal,
       this.plugin.settings.folderNotes,
       this.plugin.settings.folderBooks,
       this.plugin.settings.folderLearning,
+      this.plugin.settings.folderProjects,
       this.plugin.settings.folderFiles,
     ]
       .map((d) => d.replace(/\/+$/g, ''))
@@ -139,30 +158,54 @@ export class SyncService {
     }
   }
 
-  /** Проверка доступности сервера: PROPFIND с Depth 0 по корню. */
+  /** Проверка сервера: PROPFIND, MKCOL, PUT, GET, DELETE — отчёт по каждому методу. */
   async testConnection(): Promise<void> {
     if (!this.plugin.settings.syncUrl.trim()) {
       new Notice(t('Синхронизация не настроена'));
       return;
     }
+    const base = davEndpoint(this.plugin.settings.syncUrl, this.plugin.settings.syncUser);
+    if (!this.plugin.settings.syncUser.trim() && !/\/remote\.php\/dav\/files\//.test(base)) {
+      new Notice(t('Не указано имя пользователя — для Nextcloud адрес должен содержать его'));
+    }
+    console.log(`[pCRM] проверка соединения: ${base}`);
+    const lines: string[] = [];
     try {
-      const res = await this.dav('PROPFIND', '', {
+      const pf = await this.dav('PROPFIND', '', {
         headers: { Depth: '0', 'Content-Type': 'application/xml' },
         body: '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>',
       });
-      if (res.status === 207 || res.status === 200) {
-        new Notice(t('Соединение установлено'));
-      } else {
-        new Notice(t('Ошибка соединения: %1').replace('%1', String(res.status)));
+      lines.push(`PROPFIND: ${pf.status}`);
+      if (pf.status === 404) {
+        new Notice(t('Папка на сервере не найдена — будет создана при первой синхронизации'));
+        return;
       }
+      if (pf.status !== 207 && pf.status !== 200) {
+        new Notice(t('Ошибка соединения: %1').replace('%1', lines.join(', ')));
+        return;
+      }
+      const dir = '__pcrm_test__';
+      const file = `${dir}/probe.txt`;
+      const mk = await this.dav('MKCOL', dir);
+      lines.push(mk.status === 405 ? 'MKCOL: 405 (папка уже существует)' : `MKCOL: ${mk.status}`);
+      const put = await this.dav('PUT', file, { body: 'pcrm' });
+      lines.push(`PUT: ${put.status}`);
+      let get = 300;
+      if (put.status < 300) {
+        const g = await this.dav('GET', file);
+        get = g.status;
+        lines.push(`GET: ${get}`);
+      }
+      if (get < 300) {
+        const del = await this.dav('DELETE', file);
+        lines.push(`DELETE: ${del.status}`);
+        await this.dav('DELETE', dir);
+      }
+      new Notice(t('Проверка соединения: %1').replace('%1', lines.join(', ')));
     } catch (e) {
       console.error('[pCRM] проверка соединения:', e);
-      new Notice(
-        t('Ошибка соединения: %1').replace(
-          '%1',
-          String(e instanceof Error ? e.message : e),
-        ),
-      );
+      const msg = String(e instanceof Error ? e.message : e);
+      new Notice(t('Ошибка соединения: %1').replace('%1', lines.length ? `${lines.join(', ')}; ${msg}` : msg));
     }
   }
 
@@ -182,7 +225,7 @@ export class SyncService {
     opts: { body?: string | ArrayBuffer; headers?: Record<string, string> } = {},
   ): Promise<DavResponse> {
     const s = this.plugin.settings;
-    const base = s.syncUrl.replace(/\/+$/, '');
+    const base = davEndpoint(s.syncUrl, s.syncUser).replace(/\/+$/, '');
     const rel = path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
     const url = `${base}/${rel}`;
     const headers: Record<string, string> = {
@@ -227,7 +270,9 @@ export class SyncService {
     const out: DavEntry[] = [];
     let basePath = '';
     try {
-      basePath = new URL(this.plugin.settings.syncUrl).pathname.replace(/\/+$/, '');
+      basePath = new URL(
+        davEndpoint(this.plugin.settings.syncUrl, this.plugin.settings.syncUser),
+      ).pathname.replace(/\/+$/, '');
     } catch {
       basePath = '';
     }
