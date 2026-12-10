@@ -108,7 +108,7 @@ export class CalendarView extends ItemView {
     const map = new Map<string, CalendarItem[]>();
     const folder = `${this.plugin.settings.folderPractice}/Консультации`;
     const prefix = folder + '/';
-    const monthPrefix = `${this.year}-${('0' + this.month + 1).slice(-2)}-`;
+    const monthPrefix = `${this.year}-${("0"+(this.month+1)).slice(-2)}-`;
     const files = this.app.vault
       .getMarkdownFiles()
       .filter((f) => f.path.startsWith(prefix));
@@ -224,10 +224,6 @@ export class CalendarView extends ItemView {
       if (st === 'done') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-done', text: '★' });
       for (const item of byDay.get(date) ?? []) {
         cell
-          .createDiv({
-            cls: 'pcrm-cal-item',
-            text: (item.time ? item.time + ' ' : '') + item.client,
-          })
           .addEventListener('click', (e) => {
             e.stopPropagation();
             this.selected = date;
