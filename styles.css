@@ -271,3 +271,192 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* ---------- Формы плагина (единый стиль полей) ---------- */
+
+.pcrm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pcrm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pcrm-field-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pcrm-input {
+  width: 100%;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--background);
+  color: var(--text-normal);
+}
+
+.pcrm-input:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
+.pcrm-textarea {
+  resize: vertical;
+  min-height: 64px;
+  font-family: inherit;
+}
+
+.pcrm-select {
+  cursor: pointer;
+}
+
+.pcrm-field-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.pcrm-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+/* Дата / время / длительность / стоимость — компактный ряд слева */
+.pcrm-meta-row {
+  display: flex;
+  gap: 8px;
+}
+
+.pcrm-meta-row .pcrm-field {
+  flex: 0 0 110px;
+}
+
+.pcrm-meta-row .pcrm-field:nth-child(3),
+.pcrm-meta-row .pcrm-field:nth-child(4) {
+  flex: 1 1 auto;
+}
+
+/* Клиент: поле поиска + кнопка списка справа */
+.pcrm-client-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.pcrm-client-row .pcrm-input {
+  flex: 1 1 auto;
+}
+
+.pcrm-icon-btn {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pcrm-icon-btn:hover {
+  border-color: var(--text-muted);
+}
+
+.pcrm-icon-btn.is-active {
+  border-color: var(--interactive-accent);
+}
+
+.pcrm-icon {
+  width: 18px;
+  height: 18px;
+  background-color: var(--text-muted);
+  display: block;
+}
+
+.pcrm-icon-btn:hover .pcrm-icon {
+  background-color: var(--text-normal);
+}
+
+/* Иконка «список клиентов» — SVG-маска, задана в стилях */
+.pcrm-icon-list {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 5h3v3H3zM8 6h13v1H8zM3 12h3v3H3zM8 13h13v1H8zM3 19h3v3H3zM8 20h13v1H8z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 5h3v3H3zM8 6h13v1H8zM3 12h3v3H3zM8 13h13v1H8zM3 19h3v3H3zM8 20h13v1H8z'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+/* Подсказки выбора клиента */
+.pcrm-suggest {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--background);
+  margin-top: 4px;
+}
+
+.pcrm-suggest-item {
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pcrm-suggest-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-suggest-item.is-selected {
+  background: var(--background-modifier-active-hover);
+}
+
+.pcrm-suggest-empty {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.pcrm-client-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-height: 16px;
+  margin-top: 4px;
+}
+
+/* Широкие поля формы (текстовые области и поле клиента) — на всю ширину */
+.pcrm-form .pcrm-field-wide { width: 100%; }
+.pcrm-form .pcrm-field-wide .pcrm-textarea { min-height: 110px; }
+
+/* ---------- Ежедневник: список задач ---------- */
+/* В режиме чтения задачи — это <li class="task-list-item"> внутри <ul>,
+   в живом предпросмотре — строки редактора .HyperMD-taskline.
+   Селекторы покрывают оба режима, иначе оформление применяется
+   только в одном из них. */
+
+.pcrm-daily ul > li.task-list-item,
+.pcrm-daily .HyperMD-taskline {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+/* В режиме чтения у последней задачи линии внизу нет. */
+.pcrm-daily ul > li.task-list-item:last-child {
+  border-bottom: none;
+}
+
+/* Чекбокс отделяем от текста. */
+.pcrm-daily .task-list-item-checkbox,
+.pcrm-daily .HyperMD-taskline .task-list-item-checkbox {
+  margin-right: 8px;
+}

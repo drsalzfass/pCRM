@@ -1,0 +1,303 @@
+import {
+  App,
+  FuzzySuggestModal,
+  Modal,
+  Notice,
+  Setting,
+  TFile,
+  TFolder,
+  moment,
+} from 'obsidian';
+import { t } from './i18n';
+import type PcrmPlugin from './main';
+
+export interface ClientFormData {
+  имя: string;
+  отчество: string;
+  фамилия: string;
+  'дата рождения': string;
+  'место рождения': string;
+  пол: string;
+  'семейное положение': string;
+  'контактный телефон': string;
+  'в терапии': string;
+}
+
+export interface ConsultationFormData {
+  дата: string;
+  время: string;
+  длительность: string;
+  стоимость: string;
+  запрос: string;
+  'ожидаемый результат': string;
+}
+
+/** Экранирует значение для однострочного поля YAML (многострочный текст — в одну строку). */
+
+export function addTextField(form: HTMLElement, label: string, placeholder: string, type = 'text'): HTMLInputElement {
+  const field = form.createDiv({ cls: 'pcrm-field' });
+  field.createEl('label', { cls: 'pcrm-field-label', text: label });
+  const input = field.createEl('input', { cls: 'pcrm-input' });
+  input.type = type;
+  if (placeholder) input.placeholder = placeholder;
+  return input;
+}
+
+/** Многострочное поле — на всю ширину формы. */
+export function addTextArea(form: HTMLElement, label: string, placeholder: string): HTMLTextAreaElement {
+  const field = form.createDiv({ cls: 'pcrm-field pcrm-field-wide' });
+  field.createEl('label', { cls: 'pcrm-field-label', text: label });
+  const area = field.createEl('textarea', { cls: 'pcrm-input pcrm-textarea' });
+  area.rows = 3;
+  if (placeholder) area.placeholder = placeholder;
+  return area;
+}
+
+/** Выпадающий список с пустым значением по умолчанию. */
+export function addSelectField(form: HTMLElement, label: string, options: string[]): HTMLSelectElement {
+  const field = form.createDiv({ cls: 'pcrm-field' });
+  field.createEl('label', { cls: 'pcrm-field-label', text: label });
+  const select = field.createEl('select', { cls: 'pcrm-input pcrm-select' });
+  for (const opt of options) {
+    const o = select.createEl('option', { text: opt || '—' });
+    o.value = opt;
+  }
+  return select;
+}
+
+// ---------- Форма нового клиента ----------
+
+export class ClientFormModal extends Modal {
+  private nameEl: HTMLInputElement | null = null;
+  private patronymicEl: HTMLInputElement | null = null;
+  private surnameEl: HTMLInputElement | null = null;
+  private birthEl: HTMLInputElement | null = null;
+  private birthPlaceEl: HTMLInputElement | null = null;
+  private genderEl: HTMLSelectElement | null = null;
+  private familyEl: HTMLSelectElement | null = null;
+  private phoneEl: HTMLInputElement | null = null;
+  private therapyEl: HTMLInputElement | null = null;
+
+  constructor(
+    app: App,
+    private onSubmit: (data: ClientFormData) => void | Promise<void>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Новый клиент'));
+    const form = this.contentEl.createDiv({ cls: 'pcrm-form' });
+    this.nameEl = addTextField(form, t('Имя'), '');
+    this.patronymicEl = addTextField(form, t('Отчество'), '');
+    this.surnameEl = addTextField(form, t('Фамилия'), '');
+    this.birthEl = addTextField(form, t('Дата рождения'), '', 'date');
+    this.birthPlaceEl = addTextField(form, t('Место рождения'), '');
+    this.genderEl = addSelectField(form, t('Пол'), ['', t('Мужской'), t('Женский')]);
+    this.familyEl = addSelectField(form, t('Семейное положение'), ['', t('Не в браке'), t('В браке')]);
+    this.phoneEl = addTextField(form, t('Контактный телефон'), '', 'tel');
+    const therapy = form.createDiv({ cls: 'pcrm-field pcrm-field-check' });
+    therapy.createEl('label', { cls: 'pcrm-field-label', text: t('В терапии') });
+    const check = therapy.createEl('input', { cls: 'pcrm-checkbox' });
+    check.type = 'checkbox';
+    check.checked = true;
+    this.therapyEl = check;
+
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t('Создать')).setCta().onClick(() => void this.submit()))
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+    this.nameEl.focus();
+  }
+
+  private async submit(): Promise<void> {
+    const data: ClientFormData = {
+      имя: (this.nameEl?.value ?? '').trim(),
+      отчество: (this.patronymicEl?.value ?? '').trim(),
+      фамилия: (this.surnameEl?.value ?? '').trim(),
+      'дата рождения': (this.birthEl?.value ?? '').trim(),
+      'место рождения': (this.birthPlaceEl?.value ?? '').trim(),
+      пол: this.genderEl?.value ?? '',
+      'семейное положение': this.familyEl?.value ?? '',
+      'контактный телефон': (this.phoneEl?.value ?? '').trim(),
+      'в терапии': this.therapyEl?.checked ? 'да' : 'нет',
+    };
+    if (!data.имя && !data.фамилия) {
+      new Notice(t('Укажите имя или фамилию'));
+      return;
+    }
+    this.close();
+    await this.onSubmit(data);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+// ---------- Форма новой консультации ----------
+
+export class ConsultationFormModal extends Modal {
+  private selected: TFile | null = null;
+  private searchEl: HTMLInputElement | null = null;
+  private suggestEl: HTMLDivElement | null = null;
+  private listBtn: HTMLDivElement | null = null;
+  private hintEl: HTMLDivElement | null = null;
+  private dateEl: HTMLInputElement | null = null;
+  private timeEl: HTMLInputElement | null = null;
+  private durationEl: HTMLInputElement | null = null;
+  private costEl: HTMLInputElement | null = null;
+  private requestEl: HTMLTextAreaElement | null = null;
+  private resultEl: HTMLTextAreaElement | null = null;
+
+  constructor(
+    app: App,
+    private plugin: PcrmPlugin,
+    private clients: TFile[],
+    private onSubmit: (client: TFile, data: ConsultationFormData) => void | Promise<void>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Новая консультация'));
+    const form = this.contentEl.createDiv({ cls: 'pcrm-form' });
+
+    // --- клиент: поле поиска, подсказки по вводимым символам, кнопка списка справа ---
+    const clientField = form.createDiv({ cls: 'pcrm-field' });
+    clientField.createEl('label', { cls: 'pcrm-field-label', text: t('Клиент') });
+    const clientRow = clientField.createDiv({ cls: 'pcrm-client-row' });
+    const search = clientRow.createEl('input', { cls: 'pcrm-input' });
+    search.type = 'text';
+    search.placeholder = t('Начните вводить имя клиента');
+    this.searchEl = search;
+    this.listBtn = clientRow.createDiv({ cls: 'pcrm-icon-btn' });
+    this.listBtn.setAttribute('aria-label', t('Список клиентов'));
+    this.listBtn.createDiv({ cls: 'pcrm-icon pcrm-icon-list' });
+    this.listBtn.addEventListener('click', () => {
+      if (!this.listBtn) return;
+      const wasOpen = this.listBtn.hasClass('is-active');
+      this.listBtn.toggleClass('is-active', !wasOpen);
+      this.renderSuggest(wasOpen ? null : this.clients);
+    });
+    search.addEventListener('input', () => {
+      const q = (this.searchEl?.value ?? '').trim().toLowerCase();
+      if (!q) {
+        this.renderSuggest(null);
+        return;
+      }
+      this.renderSuggest(this.clients.filter((c) => c.basename.toLowerCase().includes(q)));
+    });
+    this.suggestEl = clientField.createDiv({ cls: 'pcrm-suggest' });
+    this.suggestEl.hide();
+    this.hintEl = clientField.createDiv({ cls: 'pcrm-client-hint', text: t('Клиент не выбран') });
+
+    // --- дата / время / длительность / стоимость — компактный ряд слева ---
+    const meta = form.createDiv({ cls: 'pcrm-meta-row' });
+    this.dateEl = addTextField(meta, t('Дата'), '', 'date');
+    this.timeEl = addTextField(meta, t('Время'), '', 'time');
+    this.durationEl = addTextField(meta, t('Длительность'), '50 мин');
+    this.costEl = addTextField(meta, t('Стоимость'), '');
+    const now = moment();
+    this.dateEl.value = now.format('YYYY-MM-DD');
+    this.timeEl.value = now.format('HH:mm');
+
+    this.requestEl = addTextArea(form, t('Запрос'), '');
+    this.resultEl = addTextArea(form, t('Ожидаемый результат'), '');
+
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t('Создать')).setCta().onClick(() => void this.submit()))
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+    search.focus();
+  }
+
+  private renderSuggest(items: TFile[] | null): void {
+    const box = this.suggestEl;
+    if (!box) return;
+    box.empty();
+    if (!items || !items.length) {
+      if (items) {
+        box.createDiv({ cls: 'pcrm-suggest-item pcrm-suggest-empty', text: t('Клиенты не найдены') });
+        box.show();
+      } else {
+        box.hide();
+      }
+      return;
+    }
+    for (const file of items) {
+      const item = box.createDiv({ cls: 'pcrm-suggest-item', text: file.basename });
+      if (this.selected && this.selected.path === file.path) item.addClass('is-selected');
+      item.addEventListener('click', () => this.selectClient(file));
+    }
+    box.show();
+  }
+
+  private selectClient(file: TFile): void {
+    this.selected = file;
+    if (this.searchEl) this.searchEl.value = file.basename;
+    if (this.listBtn) this.listBtn.removeClass('is-active');
+    this.renderSuggest(null);
+    if (this.hintEl) this.hintEl.setText(`${t('Клиент')}: ${file.basename}`);
+    void this.fillFromPrevious(file);
+  }
+
+  private async fillFromPrevious(file: TFile): Promise<void> {
+    const prev = await this.plugin.readPreviousConsultation(file);
+    if (this.requestEl && !this.requestEl.value) this.requestEl.value = prev.request;
+    if (this.resultEl && !this.resultEl.value) this.resultEl.value = prev.result;
+  }
+
+  private async submit(): Promise<void> {
+    if (!this.selected) {
+      new Notice(t('Клиент не выбран'));
+      return;
+    }
+    const data: ConsultationFormData = {
+      дата: (this.dateEl?.value ?? '').trim(),
+      время: (this.timeEl?.value ?? '').trim(),
+      длительность: (this.durationEl?.value ?? '').trim(),
+      стоимость: (this.costEl?.value ?? '').trim(),
+      запрос: (this.requestEl?.value ?? '').trim(),
+      'ожидаемый результат': (this.resultEl?.value ?? '').trim(),
+    };
+    this.close();
+    await this.onSubmit(this.selected, data);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+export class ClientPickerModal extends FuzzySuggestModal<TFile> {
+  constructor(
+    app: App,
+    private plugin: PcrmPlugin,
+    private onPick: (file: TFile) => void,
+  ) {
+    super(app);
+    this.setPlaceholder(t('Выберите клиента'));
+  }
+
+  getItems(): TFile[] {
+    const dir = this.plugin.app.vault.getAbstractFileByPath(
+      `${this.plugin.settings.folderPractice}/Клиенты`,
+    );
+    const out: TFile[] = [];
+    if (dir instanceof TFolder) {
+      for (const child of dir.children) {
+        if (child instanceof TFile && child.extension === 'md') out.push(child);
+      }
+    }
+    return out.sort((a, b) => a.basename.localeCompare(b.basename, 'ru'));
+  }
+
+  getItemText(file: TFile): string {
+    return file.basename;
+  }
+
+  onChooseItem(file: TFile): void {
+    this.onPick(file);
+  }
+}
+
+// ---------- Главная страница ----------

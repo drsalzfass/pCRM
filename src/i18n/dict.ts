@@ -1,0 +1,123 @@
+export const DICT: Record<string, string> = {
+  // Команды и лента
+  'Открыть главную страницу': 'Open home page',
+  'Новая консультация': 'New consultation',
+  'Новый клиент': 'New client',
+  'Открыть клиента': 'Open client',
+  'Синхронизировать сейчас': 'Sync now',
+  'Открыть календарь': 'Open calendar',
+  'Календарь': 'Calendar',
+  'Сегодня': 'Today',
+  'Календарь отключён в настройках': 'Calendar is disabled in settings',
+  'Главная': 'Home',
+  'Клиенты': 'Clients',
+  'Ежедневник': 'Journal',
+
+  // Главная страница
+  'Доброе утро': 'Good morning',
+  'Добрый день': 'Good afternoon',
+  'Добрый вечер': 'Good evening',
+  'Частная практика — всё в одном месте': 'Your private practice in one place',
+  'Выберите клиента': 'Choose a client',
+  'Клиентов': 'Clients',
+  'Консультаций за месяц': 'Consultations this month',
+  'Последняя синхронизация': 'Last sync',
+  'ещё не было': 'never',
+  'Сначала создайте клиента': 'Create a client first',
+  'Создана консультация': 'Consultation created',
+
+  // Форма клиента
+  'Имя': 'First name',
+  'Отчество': 'Patronymic',
+  'Фамилия': 'Surname',
+  'Дата рождения': 'Date of birth',
+  'Место рождения': 'Place of birth',
+  'Пол': 'Gender',
+  'Мужской': 'Male',
+  'Женский': 'Female',
+  'Семейное положение': 'Marital status',
+  'Не в браке': 'Single',
+  'В браке': 'Married',
+  'Контактный телефон': 'Phone',
+  'В терапии': 'In therapy',
+  'Укажите имя или фамилию': 'Enter a first name or a surname',
+  'Такой клиент уже существует': 'This client already exists',
+
+  // Форма консультации
+  'Клиент': 'Client',
+  'Список клиентов': 'Client list',
+  'Начните вводить имя клиента': 'Start typing a client name',
+  'Клиенты не найдены': 'No clients found',
+  'Клиент не выбран': 'No client selected',
+  'Дата': 'Date',
+  'Время': 'Time',
+  'Длительность': 'Duration',
+  'Стоимость': 'Fee',
+  'Запрос': 'Request',
+  'Ожидаемый результат': 'Expected result',
+
+  // Общие
+  'Создать': 'Create',
+  'Отмена': 'Cancel',
+
+  // Синхронизация
+  'Синхронизация не настроена': 'Sync is not configured',
+  'Идёт синхронизация…': 'Sync in progress…',
+  'Синхронизация завершена: выгружено %1, загружено %2, удалено %3':
+    'Sync finished: uploaded %1, downloaded %2, deleted %3',
+  'Ошибка синхронизации — подробности в консоли':
+    'Sync failed — see console for details',
+  'Проверить соединение': 'Test connection',
+  'Проверить': 'Test',
+  'Соединение установлено': 'Connection established',
+  'Ошибка соединения: %1': 'Connection error: %1',
+  'Синхронизировать': 'Sync',
+  'Выгрузить и загрузить изменения немедленно':
+    'Upload and download changes immediately',
+  'Сбросить журнал обмена': 'Reset sync journal',
+  'Забыть отметки о состоянии файлов; следующая синхронизация сравнит всё заново':
+    'Forget file state marks; the next sync will compare everything again',
+  'Сбросить': 'Reset',
+  'Журнал обмена сброшен': 'Sync journal reset',
+
+  // Шаблоны
+  'Шаблоны записаны: %1': 'Templates written: %1',
+  'Записывает шаблоны «Клиент», «Консультация» и «Ежедневник» заново':
+    'Rewrites «Client», «Consultation» and «Journal» templates',
+  'Шаблон ежедневника': 'Journal template',
+
+  // Настройки
+  'Язык интерфейса': 'Interface language',
+  'Русский': 'Russian',
+  'English': 'English',
+  'Главная страница': 'Home page',
+  'Показывать главную страницу при запуске': 'Show home page on startup',
+  'Использовать календарь': 'Use calendar',
+  'Боковая панель с месяцем и консультациями':
+    'Sidebar with month view and consultations',
+  'Папки': 'Folders',
+  'Практика': 'Practice',
+  'Клиенты и консультации': 'Clients and consultations',
+  'Энциклопедия': 'Encyclopedia',
+  'Справочные материалы': 'Reference materials',
+  'Заметки по дням': 'Daily notes',
+  'Заметки': 'Notes',
+  'Свободные заметки': 'Free-form notes',
+  'Книги': 'Books',
+  'Конспекты и выписки': 'Summaries and excerpts',
+  'Обучение': 'Learning',
+  'Лекции, семинары и тренинги': 'Lectures, seminars and trainings',
+  'Шаблоны': 'Templates',
+  'Создать шаблоны': 'Create templates',
+  'Шаблон клиента': 'Client template',
+  'Шаблон консультации': 'Consultation template',
+  'Синхронизация': 'Sync',
+  'Включить синхронизацию': 'Enable sync',
+  'Синхронизация рабочих папок через WebDAV': 'Sync work folders via WebDAV',
+  'Адрес сервера (WebDAV)': 'Server URL (WebDAV)',
+  'Например: https://dav.example.com/dav/': 'e.g. https://dav.example.com/dav/',
+  'Логин': 'Username',
+  'Пароль': 'Password',
+  'Интервал синхронизации, мин': 'Sync interval, min',
+  'Версия плагина': 'Plugin version',
+};
