@@ -1,9 +1,6 @@
 export type Lang = 'ru' | 'en';
 
 const ru: Record<string, string> = {
-  // ---------- Синхронизация: направленный обмен и устойчивость ----------
-  'Синхронизация завершена с ошибками': 'Синхронизация завершена с ошибками',
-  'И ещё: %1': 'И ещё: %1',
   // ---------- Общие ----------
   'Общие': 'Общие',
   'Язык интерфейса': 'Язык интерфейса',
@@ -244,6 +241,8 @@ const en: Record<string, string> = {
   'Сервер недоступен': 'Server unavailable',
   'Проверьте адрес и токен': 'Check the address and token',
   'Ошибка сервера': 'Server error',
+  'Синхронизация завершена с ошибками': 'Sync completed with errors',
+  'Папка недоступна: %1': 'Folder unavailable: %1',
 
   'Сервис': 'Service',
   'Адрес WebDAV подставляется автоматически': 'The WebDAV address is generated automatically',
@@ -259,8 +258,6 @@ const en: Record<string, string> = {
   'Соединение установлено; папка уже существует':
     'Connection established; the folder already exists',
   'Синхронизация уже выполняется': 'A sync is already running',
-  'Синхронизация завершена с ошибками': 'Sync finished with errors',
-  'И ещё: %1': 'and %1 more',
   'Журнал сброшен': 'Sync journal reset',
   'Синхронизирую…': 'Syncing…',
   'Заполните пароль приложения': 'Fill in the app password',

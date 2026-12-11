@@ -24,6 +24,11 @@ interface SyncCounts {
   deletedRemote: number;
 }
 
+interface SyncResult {
+  counts: SyncCounts;
+  errors: string[];
+}
+
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>
@@ -38,21 +43,8 @@ const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
  *  вызывает лишние обмены. */
 const MTIME_EPSILON = 1000;
 
-/** Декодирует путь посегментно: кириллица в href приходит процент-кодом
- *  (а иногда уже раскодированной) — посегментное декодирование безопасно
- *  в обоих случаях. */
-function decodeSegments(path: string): string {
-  return path
-    .split('/')
-    .map((seg) => {
-      try {
-        return decodeURIComponent(seg);
-      } catch {
-        return seg;
-      }
-    })
-    .join('/');
-}
+/** Предохранитель обхода: сколько папок сервера максимум берём за один обмен. */
+const MAX_DIRS = 2000;
 
 /** Синхронизация хранилища с WebDAV-сервером.
  *  Переносятся все папки и файлы, кроме служебных данных Obsidian
@@ -65,8 +57,8 @@ export class SyncService {
   private busy = false;
   private lastErrorNotice = '';
   private progressNotice: Notice | null = null;
-  /** Папки, проверенные/созданные на сервере за текущий обмен (кеш MKCOL). */
-  private remoteDirs = new Set<string>();
+  /** Кеш папок, созданных на сервере за текущий обмен. */
+  private dirCache = new Set<string>();
 
   constructor(plugin: PcrmPlugin) {
     this.plugin = plugin;
@@ -170,33 +162,30 @@ export class SyncService {
       return;
     }
     this.busy = true;
+    this.dirCache.clear();
     // события от наших же записей не должны порождать новый обмен
     this.plugin.markInternal(15000);
     if (manual) this.progressNotice = new Notice(t('Синхронизирую…'), 0);
     try {
-      const { counts, errors } = await this.syncAll(mode);
+      const result = await this.syncAll(mode);
       this.plugin.lastSyncAt = Date.now();
       await this.plugin.saveAll();
+      const counts = result.counts;
       const total =
         counts.uploaded + counts.downloaded + counts.deletedLocal + counts.deletedRemote;
       console.log(
         `[pCRM] обмен (${mode}): выгружено ${counts.uploaded}, скачано ${counts.downloaded}, ` +
-          `удалено локально ${counts.deletedLocal}, удалено на сервере ${counts.deletedRemote}` +
-          (errors.length ? `, с ошибками: ${errors.length}` : ''),
+          `удалено локально ${counts.deletedLocal}, удалено на сервере ${counts.deletedRemote}`,
       );
       this.lastErrorNotice = '';
-      if (manual) {
-        if (errors.length > 0) {
-          // сбой на отдельных файлах не отменяет перенос остальных:
-          // показываем до трёх путей и общий счётчик
-          const tail = errors.length > 3 ? ` — ${t('И ещё: %1').replace('%1', String(errors.length - 3))}` : '';
-          new Notice(
-            `${t('Синхронизация завершена с ошибками')}\n${errors.slice(0, 3).join('\n')}${tail}`,
-            10000,
-          );
-        } else {
-          new Notice(total > 0 ? t('Синхронизация выполнена') : t('Нет изменений'));
-        }
+      if (result.errors.length > 0) {
+        // обмен прошёл частично: ошибки показываем списком, полная картина — в консоли
+        console.error('[pCRM] ошибки обмена:', result.errors);
+        const shown = result.errors.slice(0, 5).join('\n');
+        const tail = result.errors.length > 5 ? `\n… (+${result.errors.length - 5})` : '';
+        new Notice(`${t('Синхронизация завершена с ошибками')}\n${shown}${tail}`);
+      } else if (manual) {
+        new Notice(total > 0 ? t('Синхронизация выполнена') : t('Нет изменений'));
       }
     } catch (e) {
       console.error('[pCRM] синхронизация не удалась:', e);
@@ -231,183 +220,158 @@ export class SyncService {
 
   /** Один обмен: сравнение хранилища и сервера по журналу штампов.
    *  Конфликт одновременных правок решается в пользу более свежей версии.
-   *  Сбой на отдельном файле не прерывает обмен: ошибки собираются и
-   *  показываются в итоговом уведомлении. */
-  private async syncAll(
-    mode: 'both' | 'down' | 'up' = 'both',
-  ): Promise<{ counts: SyncCounts; errors: string[] }> {
+   *  Сбой на одном файле не прерывает обмен: ошибки собираются в итог. */
+  private async syncAll(mode: 'both' | 'down' | 'up' = 'both'): Promise<SyncResult> {
     const s = this.plugin.settings;
     const vault = this.plugin.app.vault;
     const journal = this.plugin.fileStamps;
     const counts: SyncCounts = { uploaded: 0, downloaded: 0, deletedLocal: 0, deletedRemote: 0 };
     const errors: string[] = [];
-    this.remoteDirs.clear();
 
     const localFiles = vault.getFiles().filter((f) => this.isSyncedPath(f.path));
-    const remote = await this.listRemote();
-    const remoteMap = new Map(remote.filter((r) => !r.dir).map((r) => [r.path, r]));
+    const scan = await this.listRemote();
+    errors.push(...scan.errors);
+    const remoteMap = new Map(scan.files.map((r) => [r.path, r]));
     const localMap = new Map(localFiles.map((f) => [f.path, f]));
-
-    /** Один файл обрабатывается независимо: сбой на нём не прерывает обмен. */
-    const guarded = async (path: string, fn: () => Promise<void>): Promise<void> => {
-      try {
-        await fn();
-      } catch (e) {
-        const status = (e as { status?: number })?.status ?? 0;
-        errors.push(status ? `${path} (${status})` : path);
-        console.error(`[pCRM] файл не перенесён: ${path}`, e);
-      }
-    };
 
     // локальные файлы → сервер
     for (const f of localFiles) {
-      const stamp = journal[f.path] ?? null;
-      const r = remoteMap.get(f.path) ?? null;
-      if (!r) {
-        if (mode === 'down') continue;
-        if (stamp && s.syncTwoWayDelete) {
-          // файла на сервере нет — возможно, удалили там; свежие локальные правки защищены
-          const localChanged = Math.abs(f.stat.mtime - stamp.mtime) > MTIME_EPSILON;
-          if (localChanged) {
-            await guarded(f.path, async () => {
+      try {
+        const stamp = journal[f.path] ?? null;
+        const r = remoteMap.get(f.path) ?? null;
+        if (!r) {
+          if (mode === 'down') continue;
+          if (mode === 'both' && stamp && s.syncTwoWayDelete) {
+            // файла на сервере нет — удалили там; свежие локальные правки защищены
+            const localChanged = Math.abs(f.stat.mtime - stamp.mtime) > MTIME_EPSILON;
+            if (localChanged) {
               await this.upload(f);
               counts.uploaded++;
-              journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-            });
-          } else {
-            // листинг файла не показал, но он может быть на сервере:
-            // перепроверяем напрямую, чтобы не потерять копию
-            if (await this.remoteFileExists(f.path)) {
-              await guarded(f.path, async () => {
-                if (await this.download(f.path, { path: f.path, dir: false, mtime: 0, size: 0 }))
-                  counts.downloaded++;
-              });
             } else {
-              await guarded(f.path, async () => {
-                await this.deleteLocal(f.path);
-                counts.deletedLocal++;
-                delete journal[f.path];
-              });
+              await this.deleteLocal(f.path);
+              counts.deletedLocal++;
+              delete journal[f.path];
             }
-          }
-        } else {
-          await guarded(f.path, async () => {
+          } else {
             await this.upload(f);
             counts.uploaded++;
-            journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-          });
+          }
+          continue;
         }
-        continue;
-      }
-      const localChanged = stamp ? Math.abs(f.stat.mtime - stamp.mtime) > MTIME_EPSILON : true;
-      const remoteChanged = stamp ? r.mtime > stamp.mtime + MTIME_EPSILON : true;
-      if (!localChanged && !remoteChanged) continue;
-      if (mode === 'up') {
-        // выгрузка: локальные файлы перезаписывают сервер
-        await guarded(f.path, async () => {
+        const localChanged = stamp ? Math.abs(f.stat.mtime - stamp.mtime) > MTIME_EPSILON : true;
+        const remoteChanged = stamp ? r.mtime > stamp.mtime + MTIME_EPSILON : true;
+        if (!localChanged && !remoteChanged) continue;
+        if (mode === 'up') {
+          // выгрузка: локальные файлы перезаписывают сервер
           await this.upload(f);
           counts.uploaded++;
-          journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-        });
-      } else if (mode === 'down') {
-        // загрузка: сервер перезаписывает локальные файлы
-        await guarded(f.path, async () => {
-          if (await this.download(f.path, r)) counts.downloaded++;
-        });
-      } else if (!localChanged && remoteChanged) {
-        await guarded(f.path, async () => {
-          if (await this.download(f.path, r)) counts.downloaded++;
-        });
-      } else if (localChanged && !remoteChanged) {
-        await guarded(f.path, async () => {
+        } else if (mode === 'down') {
+          // загрузка: сервер перезаписывает локальные файлы
+          await this.download(f.path, r);
+          counts.downloaded++;
+        } else if (!localChanged && remoteChanged) {
+          await this.download(f.path, r);
+          counts.downloaded++;
+        } else if (localChanged && !remoteChanged) {
           await this.upload(f);
           counts.uploaded++;
+        } else if (f.stat.size === r.size) {
+          // содержимое совпадает — просто фиксируем штамп
           journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-        });
-      } else if (f.stat.size === r.size) {
-        // содержимое совпадает — просто фиксируем штамп
-        journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-      } else if (f.stat.mtime >= r.mtime) {
-        await guarded(f.path, async () => {
+        } else if (f.stat.mtime >= r.mtime) {
           await this.upload(f);
           counts.uploaded++;
-          journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
-        });
-      } else {
-        await guarded(f.path, async () => {
-          if (await this.download(f.path, r)) counts.downloaded++;
-        });
+        } else {
+          await this.download(f.path, r);
+          counts.downloaded++;
+        }
+      } catch (e) {
+        errors.push(`${f.path}: ${this.errText(e)}`);
       }
     }
 
     // сервер → хранилище: то, чего здесь нет
-    for (const r of remote) {
+    for (const r of scan.files) {
       if (r.dir) continue;
       if (localMap.has(r.path)) continue;
       if (mode === 'up') continue;
-      const stamp = journal[r.path] ?? null;
-      if (mode === 'down') {
-        // загрузка: всё, что есть на сервере, приезжает вниз
-        await guarded(r.path, async () => {
-          if (await this.download(r.path, r)) counts.downloaded++;
-        });
-        continue;
-      }
-      if (stamp && s.syncTwoWayDelete) {
-        if (r.mtime > stamp.mtime + MTIME_EPSILON) {
-          // серверная копия изменилась после последнего обмена — сохраняем, не удаляем
-          await guarded(r.path, async () => {
-            if (await this.download(r.path, r)) counts.downloaded++;
-          });
-        } else {
-          await guarded(r.path, async () => {
+      try {
+        const stamp = journal[r.path] ?? null;
+        if (mode === 'down') {
+          // односторонняя загрузка: сервер — источник истины
+          await this.download(r.path, r);
+          counts.downloaded++;
+        } else if (stamp && s.syncTwoWayDelete) {
+          // файл удалён локально; копия на сервере, обновлённая после
+          // последнего обмена, скачивается вместо удаления
+          const serverFresh = r.mtime > stamp.mtime + MTIME_EPSILON;
+          if (serverFresh) {
+            await this.download(r.path, r);
+            counts.downloaded++;
+          } else {
             await this.deleteRemote(r.path);
             counts.deletedRemote++;
             delete journal[r.path];
-          });
+          }
+        } else {
+          await this.download(r.path, r);
+          counts.downloaded++;
         }
-      } else {
-        await guarded(r.path, async () => {
-          if (await this.download(r.path, r)) counts.downloaded++;
-        });
+      } catch (e) {
+        errors.push(`${r.path}: ${this.errText(e)}`);
       }
     }
 
     return { counts, errors };
   }
 
-  /** Выгружает файл на сервер и обновляет журнал. */
+  // ---------- Действия с файлами ----------
+
+  /** Выгружает файл на сервер: сначала создаёт родительские папки
+   *  (PUT в несуществующую папку серверы отвергают с 409), затем обновляет
+   *  журнал штампов. */
   private async upload(f: TFile): Promise<void> {
     this.reportProgress('Выгружаю: %1', f.path);
-    // PUT в несуществующую папку даёт 409 — перед выгрузкой создаём
-    // недостающие родительские папки, чтобы структура переносилась
-    const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
-    await this.ensureRemoteDir(dir);
     const data = await this.plugin.app.vault.readBinary(f);
+    await this.ensureRemoteDir(f.path);
     await requestUrl({
       url: this.pathUrl(f.path),
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream', ...this.authHeader() },
       body: data,
     });
+    this.plugin.fileStamps[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
   }
 
-  /** Скачивает файл с сервера, создаёт недостающие папки, обновляет журнал. */
-  private async download(path: string, r: RemoteEntry): Promise<boolean> {
+  /** Создаёт все недостающие родительские папки файла на сервере: MKCOL
+   *  создаёт по одному уровню за раз. 405 означает «папка уже существует»,
+   *  301 — сервер сам поправил адрес. Кеш живёт в рамках одного обмена. */
+  private async ensureRemoteDir(relPath: string): Promise<void> {
+    const parts = relPath.split('/').filter(Boolean).slice(0, -1);
+    let cur = '';
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (this.dirCache.has(cur)) continue;
+      try {
+        await requestUrl({ url: this.pathUrl(cur), method: 'MKCOL', headers: this.authHeader() });
+      } catch (e) {
+        const status = (e as { status?: number })?.status ?? 0;
+        if (status !== 405 && status !== 301) throw e;
+      }
+      this.dirCache.add(cur);
+    }
+  }
+
+  /** Скачивает файл с сервера: создаёт локальные папки (без них запись
+   *  невозможна) и обновляет журнал штампов. */
+  private async download(path: string, r: RemoteEntry): Promise<void> {
     this.reportProgress('Скачиваю: %1', path);
     const vault = this.plugin.app.vault;
-    let resp: Awaited<ReturnType<typeof requestUrl>> | null = null;
-    try {
-      resp = await requestUrl({
-        url: this.pathUrl(path),
-        method: 'GET',
-        headers: this.authHeader(),
-      });
-    } catch (e) {
-      const status = (e as { status?: number })?.status ?? 0;
-      if (status === 404) return false; // файл исчез между обходом и скачиванием
-      throw e;
-    }
+    const resp = await requestUrl({
+      url: this.pathUrl(path),
+      method: 'GET',
+      headers: this.authHeader(),
+    });
     const data = resp.arrayBuffer;
     const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     if (dir) await this.plugin.ensureFolder(dir);
@@ -420,8 +384,6 @@ export class SyncService {
       file = await vault.createBinary(path, data);
     }
     this.plugin.fileStamps[path] = { mtime: file.stat.mtime, size: file.stat.size };
-    void r;
-    return true;
   }
 
   private async deleteLocal(path: string): Promise<void> {
@@ -440,60 +402,44 @@ export class SyncService {
     }
   }
 
-  /** Создаёт цепочку недостающих родительских папок на сервере (MKCOL по
-   *  уровням). 405 — папка уже существует, 301 — перенаправление на папку
-   *  со слешем: оба ответа не считаются ошибкой. */
-  private async ensureRemoteDir(relDir: string): Promise<void> {
-    if (!relDir) return;
-    const parts = relDir.split('/').filter(Boolean);
-    let cur = '';
-    for (const part of parts) {
-      cur = cur ? `${cur}/${part}` : part;
-      if (this.remoteDirs.has(cur)) continue;
-      try {
-        await requestUrl({ url: this.pathUrl(cur), method: 'MKCOL', headers: this.authHeader() });
-      } catch (e) {
-        const status = (e as { status?: number })?.status ?? 0;
-        if (status !== 405 && status !== 301) throw e;
-      }
-      this.remoteDirs.add(cur);
-    }
-  }
-
-  /** Проверка напрямую, что файл есть на сервере: листинг может быть
-   *  неполным, а удаление локальной копии необратимо. */
-  private async remoteFileExists(path: string): Promise<boolean> {
-    try {
-      await requestUrl({ url: this.pathUrl(path), method: 'HEAD', headers: this.authHeader() });
-      return true;
-    } catch (e) {
-      const status = (e as { status?: number })?.status ?? 0;
-      if (status === 404) return false;
-      // сервер не отвечает — перестраховка: файл считается существующим
-      return true;
-    }
-  }
-
   // ---------- WebDAV: обход и разбор ----------
 
-  /** Рекурсивный обход корневой папки сервера. */
-  private async listRemote(): Promise<RemoteEntry[]> {
-    const out: RemoteEntry[] = [];
-    const walk = async (dir: string): Promise<void> => {
-      const entries = await this.propfind(dir);
+  /** Рекурсивный обход папки синхронизации: очередь папок вместо глубокой
+   *  рекурсии, защита от петель и лимит. Сбой на одной ветке не прерывает
+   *  обход — ошибка попадает в итоговое уведомление. */
+  private async listRemote(): Promise<{ files: RemoteEntry[]; errors: string[] }> {
+    const files: RemoteEntry[] = [];
+    const errors: string[] = [];
+    const queue: string[] = [''];
+    const visited = new Set<string>(['']);
+    while (queue.length > 0) {
+      const dir = queue.shift() as string;
+      let entries: RemoteEntry[];
+      try {
+        entries = await this.propfind(dir);
+      } catch (e) {
+        if (dir === '') throw e; // корень недоступен — обмен невозможен
+        errors.push(`${t('Папка недоступна: %1').replace('%1', dir)}: ${this.errText(e)}`);
+        continue;
+      }
       for (const e of entries) {
         if (e.dir) {
-          if (!e.path.split('/').some((seg) => seg.startsWith('.'))) await walk(e.path);
+          if (!visited.has(e.path) && visited.size < MAX_DIRS) {
+            visited.add(e.path);
+            queue.push(e.path);
+          }
         } else {
-          out.push(e);
+          files.push(e);
         }
       }
-    };
-    await walk('');
-    return out;
+    }
+    console.log(`[pCRM] обход сервера: папок ${visited.size}, файлов ${files.length}`);
+    return { files, errors };
   }
 
-  /** PROPFIND Depth 1 по папке; при 404 папка создаётся и считается пустой. */
+  /** PROPFIND Depth 1 по папке. 404 для корня означает «папки ещё нет» —
+   *  она создаётся и считается пустой. 404 вложенной папки просто
+   *  пропускается: фантомные папки больше не создаются. */
   private async propfind(relDir: string): Promise<RemoteEntry[]> {
     const url = this.pathUrl(relDir);
     let text = '';
@@ -507,59 +453,78 @@ export class SyncService {
       text = resp.text;
     } catch (e) {
       const status = (e as { status?: number })?.status ?? 0;
-      if (status === 404) return []; // папки нет — считать пустой, создавать не нужно
+      if (status === 404) {
+        if (relDir !== '') return [];
+        try {
+          await requestUrl({ url, method: 'MKCOL', headers: this.authHeader() });
+        } catch {
+          // некритично: возможно, папку создал параллельный обмен
+        }
+        return [];
+      }
       throw e;
     }
-    return this.parsePropfind(text, relDir);
+    return this.parsePropfind(text, relDir, url);
   }
 
-  /** Имя корневой папки синхронизации: декодированное, без слешей, нижний регистр. */
-  private syncFolderRel(): string {
-    return decodeSegments(this.plugin.settings.syncFolder.trim())
-      .replace(/^\/+|\/+$/g, '')
-      .toLowerCase();
+  /** Достаёт блоки response из ответа сервера регулярным выражением:
+   *  «почти-XML» от разных серверов строгий парсер молча даёт пусто. */
+  private responseBlocks(xml: string): string[] {
+    return Array.from(
+      xml.matchAll(/<(?:[\w.-]+:)?response\b[\s\S]*?<\/(?:[\w.-]+:)?response>/g),
+    ).map((m) => m[0]);
   }
 
-  private parsePropfind(xml: string, relDir: string): RemoteEntry[] {
-    const doc = new DOMParser().parseFromString(xml, 'application/xml');
-    const responses = Array.from(doc.getElementsByTagNameNS('DAV:', 'response'));
+  /** Значение тега внутри блока ответа: первый уровень вложенности. */
+  private tagValue(block: string, tag: string): string {
+    const m = new RegExp(`<(?:[\\w.-]+:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/`, 'i').exec(block);
+    return m ? m[1] : '';
+  }
+
+  /** Разбирает ответ PROPFIND. Путь каждого элемента строится от адреса
+   *  запрошенной папки и дополняется путём самой папки — так путь всегда
+   *  остаётся полным на любой глубине и для любого сервиса. Разбор не
+   *  бросает исключений: повреждённая запись пропускается. */
+  private parsePropfind(xml: string, relDir: string, requestedUrl: string): RemoteEntry[] {
     const out: RemoteEntry[] = [];
+    const blocks = this.responseBlocks(xml);
+    const reqPath = this.decSegments(this.urlPath(requestedUrl)).replace(/\/+$/, '');
+    for (const block of blocks) {
+      try {
+        let href = this.tagValue(block, 'href').trim();
+        if (!href) continue;
+        if (/^https?:\/\//i.test(href)) {
+          try {
+            href = new URL(href).pathname;
+          } catch {
+            // берём как есть
+          }
+        }
+        if (!href.startsWith('/')) href = `${reqPath}/${href}`;
+        const hasCollection = /<[^>]*collection[\s/>]/i.test(block) && /resourcetype/i.test(block);
+        const isDir = hasCollection || href.endsWith('/');
+        const mtime = Date.parse(this.tagValue(block, 'getlastmodified').trim()) || 0;
+        const size = Number(this.tagValue(block, 'getcontentlength').trim()) || 0;
 
-    // Серверная база (путь до корня синхронизации) вычисляется от адреса
-    // запрошенной папки: href у разных сервисов приходит от корня сервера
-    // (Nextcloud — /remote.php/dav/files/имя/…, у Яндекс Диска свой префикс),
-    // поэтому совпадение по имени папки из настроек ненадёжно и давало 404.
-    const requested = new URL(this.pathUrl(relDir)).pathname.replace(/\/+$/, '');
-    const suffix = relDir ? '/' + decodeSegments(relDir) : '';
-    const serverBase = requested.endsWith(suffix)
-      ? requested.slice(0, requested.length - suffix.length)
-      : requested;
-    const folder = this.syncFolderRel();
-
-    for (const resp of responses) {
-      const href = (resp.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent ?? '').trim();
-      if (!href) continue;
-      const isDir =
-        resp.getElementsByTagNameNS('DAV:', 'collection').length > 0 || href.endsWith('/');
-      const mtime =
-        Date.parse(
-          (resp.getElementsByTagNameNS('DAV:', 'getlastmodified')[0]?.textContent ?? '').trim(),
-        ) || 0;
-      const size =
-        Number(
-          (resp.getElementsByTagNameNS('DAV:', 'getcontentlength')[0]?.textContent ?? '').trim(),
-        ) || 0;
-      const serverPath = decodeSegments(
-        /^https?:\/\//i.test(href) ? new URL(href).pathname : href,
-      ).replace(/\/+$/, '');
-      // относительный путь: отрезаем серверную базу
-      let p = serverPath.startsWith(serverBase)
-        ? serverPath.slice(serverBase.length).replace(/^\/+/, '')
-        : serverPath.replace(/^\/+/, '');
-      if (folder && p.toLowerCase() === folder) continue; // сама корневая папка
-      if (folder && p.toLowerCase().startsWith(folder + '/')) p = p.slice(folder.length + 1);
-      if (!p || p === relDir) continue;
-      out.push({ path: p, dir: isDir, mtime, size });
+        const p = this.decSegments(href).replace(/\/+$/, '');
+        if (p === reqPath) continue; // сама запрошенная папка
+        let rel: string;
+        if (p.startsWith(reqPath + '/')) {
+          // путь внутри запрошенной папки: дополняем путём самой папки
+          rel = relDir ? `${relDir}/${p.slice(reqPath.length + 1)}` : p.slice(reqPath.length + 1);
+        } else {
+          // запасной вариант: путь после корневой папки синхронизации
+          const folder = this.plugin.settings.syncFolder.trim().replace(/^\/+|\/+$/g, '');
+          const idx = p.toLowerCase().indexOf(`/${folder.toLowerCase()}/`);
+          if (idx < 0) continue; // не внутри синхронизации
+          rel = p.slice(idx + folder.length + 2);
+        }
+        if (!rel) continue;
+        if (rel.split('/').some((seg) => seg.startsWith('.'))) continue;
+        out.push({ path: rel, dir: isDir, mtime, size });
+      } catch {
+        // повреждённая запись не должна рушить весь обход
+      }
     }
     return out;
   }
@@ -600,38 +565,53 @@ export class SyncService {
     if (status === 405) return t('Похоже, это не WebDAV-адрес');
     if (status === 401 || status === 403) return t('Проверьте адрес и токен');
     if (status >= 500) return t('Ошибка сервера');
-    if (status === 0) return t('Сервер недоступен');
     return t('Сервер недоступен');
   }
 
-  /** Показывает прогресс текущего обмена, если окно создано. */
-  private reportProgress(template: string, arg = ''): void {
-    if (this.progressNotice) {
-      this.progressNotice.setMessage(t(template).replace('%1', arg));
-    }
-  }
-
+  /** Адрес корневой папки синхронизации. Имя папки кодируется по сегментам:
+   *  «Приложения/pCRM» не должно превращаться в «Приложения%2FpCRM». */
   private folderUrl(): string {
     const base = this.baseUrl();
     const folder = this.plugin.settings.syncFolder.trim().replace(/^\/+|\/+$/g, '');
-    if (!folder) return base;
-    // кодируем по сегментам: «Приложения/pCRM» не должно превращаться в «%2F»
-    const encoded = folder
-      .split('/')
-      .filter(Boolean)
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
-    return `${base}/${encoded}`;
+    return folder ? `${base}/${this.encSegments(folder)}` : base;
   }
 
+  /** Адрес файла или папки внутри корня синхронизации. */
   private pathUrl(relPath: string): string {
     const base = this.folderUrl();
-    const encoded = relPath
+    const encoded = this.encSegments(relPath);
+    return encoded ? `${base}/${encoded}` : base;
+  }
+
+  private encSegments(path: string): string {
+    return path
       .split('/')
       .filter(Boolean)
       .map((seg) => encodeURIComponent(seg))
       .join('/');
-    return encoded ? `${base}/${encoded}` : base;
+  }
+
+  /** Посегментное декодирование: сегмент с повреждённым «%» не рушит путь. */
+  private decSegments(path: string): string {
+    return path
+      .replace(/%2f/gi, '/')
+      .split('/')
+      .map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
+        }
+      })
+      .join('/');
+  }
+
+  private urlPath(url: string): string {
+    try {
+      return new URL(url).pathname;
+    } catch {
+      return url;
+    }
   }
 
   private authHeader(): Record<string, string> {
@@ -641,5 +621,19 @@ export class SyncService {
     let bin = '';
     for (const b of bytes) bin += String.fromCharCode(b);
     return { Authorization: `Basic ${btoa(bin)}` };
+  }
+
+  /** Краткое описание ошибки для списка в уведомлении. */
+  private errText(e: unknown): string {
+    const err = e as { status?: number; message?: string };
+    if (err?.status) return String(err.status);
+    return err?.message || 'unknown error';
+  }
+
+  /** Обновляет окно прогресса живым текстом, если оно создано. */
+  private reportProgress(template: string, arg = ''): void {
+    if (this.progressNotice) {
+      this.progressNotice.setMessage(t(template).replace('%1', arg));
+    }
   }
 }

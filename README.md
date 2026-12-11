@@ -82,7 +82,7 @@ The sync covers the whole vault, excluding Obsidian service data (`.obsidian`,
 hidden files) and the plugin's own journal. Files are exchanged by a stamp
 journal; concurrent edits on two devices are resolved in favor of the newer
 version. Two-way deletion is optional; fresh edits (a file changed after the last exchange) are protected and are uploaded instead of being deleted. The settings include one-way sync buttons: "Download from server" (the server overwrites local files) and "Upload to server" (local files overwrite the server). All folder names are configurable in
-the settings, and the server container folder name is set separately. Folder structure is preserved: parent folders are created on the server before upload, and a failure on a single file no longer breaks the exchange.
+the settings, and the server container folder name is set separately.
 
 ## Privacy
 
@@ -196,7 +196,11 @@ Daily note frontmatter: `дата`, `дата создания`, `cssclasses: pc
 (`.obsidian`, скрытые файлы) и журнала штампов плагина. Обмен ведётся по
 журналу штампов; одновременные правки с двух устройств решаются в пользу
 более свежей версии. Двустороннее удаление включается отдельно: свежие правки (файл, изменённый после последнего обмена) защищены — такой файл выгружается вместо удаления. В настройках есть кнопки направленного обмена: «Загрузить с сервера» (сервер перезаписывает локальные файлы) и «Выгрузить на сервер» (локальные файлы перезаписывают сервер). Все имена
-папок настраиваются, имя папки-контейнера на сервере задаётся отдельно. Структура папок сохраняется: перед выгрузкой файла плагин создаёт недостающие папки на сервере, а сбой на отдельном файле не прерывает обмен.
+папок настраиваются, имя папки-контейнера на сервере задаётся отдельно.
+Вложенная структура папок сохраняется: недостающие папки создаются на
+сервере перед выгрузкой, а при загрузке — в хранилище. Ошибка на одном
+файле или в одной папке не прерывает обмен: проблемные пути собираются
+и показываются в итоговом уведомлении.
 
 ## Конфиденциальность
 
