@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../main';
 import { t, setLanguage } from '../i18n';
 
@@ -26,6 +26,8 @@ export interface PcrmSettings {
   templateDaily: string;
 
   syncEnabled: boolean;
+  syncProvider: 'nextcloud' | 'yadisk' | 'other';
+  syncServer: string;
   syncUrl: string;
   syncUser: string;
   syncPassword: string;
@@ -62,6 +64,8 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
 
   syncEnabled: false,
+  syncProvider: 'nextcloud',
+  syncServer: '',
   syncUrl: '',
   syncUser: '',
   syncPassword: '',
@@ -324,14 +328,42 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName(t('Адрес сервера'))
-      .setDesc(t('WebDAV-адрес без пути к папке-контейнеру'))
-      .addText((tx) =>
-        tx.setValue(s.syncUrl).onChange((v) => {
-          s.syncUrl = v;
-          void this.plugin.saveAll();
-        }),
+      .setName(t('Сервис'))
+      .setDesc(t('Адрес WebDAV подставляется автоматически'))
+      .addDropdown((dd) =>
+        dd
+          .addOption('nextcloud', 'Nextcloud')
+          .addOption('yadisk', t('Яндекс Диск'))
+          .addOption('other', t('Другой (вручную)'))
+          .setValue(s.syncProvider ?? 'nextcloud')
+          .onChange((v) => {
+            s.syncProvider = v === 'yadisk' || v === 'other' ? v : 'nextcloud';
+            void this.plugin.saveAll();
+            this.display();
+          }),
       );
+
+    if ((s.syncProvider ?? 'nextcloud') === 'nextcloud') {
+      new Setting(containerEl)
+        .setName(t('Адрес сервера Nextcloud'))
+        .setDesc(t('Адрес облака без пути к WebDAV'))
+        .addText((tx) =>
+          tx.setValue(s.syncServer).onChange((v) => {
+            s.syncServer = v;
+            void this.plugin.saveAll();
+          }),
+        );
+    } else if (s.syncProvider === 'other') {
+      new Setting(containerEl)
+        .setName(t('Адрес сервера'))
+        .setDesc(t('WebDAV-адрес целиком, без пути к папке-контейнеру'))
+        .addText((tx) =>
+          tx.setValue(s.syncUrl).onChange((v) => {
+            s.syncUrl = v;
+            void this.plugin.saveAll();
+          }),
+        );
+    }
 
     new Setting(containerEl)
       .setName(t('Пользователь'))
@@ -393,7 +425,7 @@ export class PcrmSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(t('Синхронизировать удаления'))
-      .setDesc(t('Удаление на одной стороне приводит к удалению на другой'))
+      .setDesc(t('Удаление на одной стороне приводит к удалению на другой; свежие правки защищены'))
       .addToggle((tg) =>
         tg.setValue(s.syncTwoWayDelete).onChange((v) => {
           s.syncTwoWayDelete = v;
@@ -420,11 +452,31 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName(t('Загрузить с сервера'))
+      .setDesc(t('Односторонний обмен: сервер перезаписывает локальные файлы'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Загрузить')).onClick(() => {
+          void this.plugin.syncFromServer();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Выгрузить на сервер'))
+      .setDesc(t('Односторонний обмен: локальные файлы перезаписывают сервер'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Выгрузить')).onClick(() => {
+          void this.plugin.syncToServer();
+        }),
+      );
+
+    new Setting(containerEl)
       .setName(t('Сбросить журнал синхронизации'))
       .setDesc(t('Полный обмен при следующем запуске: сравнение по содержимому'))
       .addButton((btn) =>
         btn.setButtonText(t('Сбросить')).onClick(() => {
-          void this.plugin.resetSyncJournal();
+          void this.plugin.resetSyncJournal().then(() => {
+            new Notice(t('Журнал сброшен'));
+          });
         }),
       );
   }

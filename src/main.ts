@@ -39,7 +39,7 @@ export default class PcrmPlugin extends Plugin {
 
   /** Имя подпапки по текущим настройкам: Клиенты и Консультации —
    *  внутри «Практики», Лекции, Семинары и Тренинги — внутри «Обучения». */
-  private sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string {
+  sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string {
     const s = this.settings;
     if (kind === 'clients') return s.subfolderClients;
     if (kind === 'consultations') return s.subfolderConsultations;
@@ -140,7 +140,7 @@ export default class PcrmPlugin extends Plugin {
       this.watchExplorer();
       this.refreshServiceFolders();
       this.startSyncTimer();
-      if (this.settings.syncEnabled && this.settings.syncUrl.trim()) {
+      if (this.settings.syncEnabled && this.sync.ready()) {
         // задержка первого обмена берётся из настроек и зажимается в 3–60 с
         const d = Math.min(Math.max(this.settings.syncStartDelaySeconds, 3), 60);
         this.scheduleSync(d * 1000);
@@ -179,6 +179,23 @@ export default class PcrmPlugin extends Plugin {
     // прежний интервал 15 мин приводится к новому диапазону 1–5 мин
     if (this.settings.syncIntervalMinutes > 5) this.settings.syncIntervalMinutes = 5;
     if (this.settings.syncIntervalMinutes < 1) this.settings.syncIntervalMinutes = 3;
+    // одноразовая миграция: старый ручной адрес раскладывается на сервис и данные
+    if (!this.settings.syncProvider) {
+      const url = (this.settings.syncUrl ?? '').trim();
+      const m = url.match(/^(https?:\/\/[^/]+)\/remote\.php\/dav\/files\/([^/]+)/i);
+      if (m) {
+        this.settings.syncProvider = 'nextcloud';
+        this.settings.syncServer = m[1];
+        if (!this.settings.syncUser) this.settings.syncUser = m[2];
+        this.settings.syncUrl = '';
+      } else if (/webdav\.yandex\.ru/i.test(url)) {
+        this.settings.syncProvider = 'yadisk';
+      } else if (url) {
+        this.settings.syncProvider = 'other';
+      } else {
+        this.settings.syncProvider = 'nextcloud';
+      }
+    }
     this.fileStamps = data?.fileStamps ?? {};
     this.lastSyncAt = data?.lastSync ?? 0;
     setLanguage(this.settings.language === 'en' ? 'en' : 'ru');
@@ -855,6 +872,14 @@ export default class PcrmPlugin extends Plugin {
 
   async testConnection(): Promise<void> {
     return this.sync.testConnection();
+  }
+
+  async syncFromServer(): Promise<void> {
+    return this.sync.syncFromServer();
+  }
+
+  async syncToServer(): Promise<void> {
+    return this.sync.syncToServer();
   }
 
   async resetSyncJournal(): Promise<void> {

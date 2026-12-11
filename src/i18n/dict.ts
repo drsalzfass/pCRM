@@ -1,6 +1,9 @@
 export type Lang = 'ru' | 'en';
 
 const ru: Record<string, string> = {
+  // ---------- Синхронизация: направленный обмен и устойчивость ----------
+  'Синхронизация завершена с ошибками': 'Синхронизация завершена с ошибками',
+  'И ещё: %1': 'И ещё: %1',
   // ---------- Общие ----------
   'Общие': 'Общие',
   'Язык интерфейса': 'Язык интерфейса',
@@ -240,6 +243,41 @@ const en: Record<string, string> = {
   'Нет изменений': 'No changes',
   'Сервер недоступен': 'Server unavailable',
   'Проверьте адрес и токен': 'Check the address and token',
+  'Ошибка сервера': 'Server error',
+
+  'Сервис': 'Service',
+  'Адрес WebDAV подставляется автоматически': 'The WebDAV address is generated automatically',
+  'Яндекс Диск': 'Yandex Disk',
+  'Другой (вручную)': 'Other (manual)',
+  'Адрес сервера Nextcloud': 'Nextcloud server address',
+  'Адрес облака без пути к WebDAV': 'Cloud address without the WebDAV path',
+  'WebDAV-адрес целиком, без пути к папке-контейнеру':
+    'Full WebDAV address, without the container folder path',
+  'Соединение установлено': 'Connection established',
+  'Соединение установлено; папка на сервере создана':
+    'Connection established; the server folder was created',
+  'Соединение установлено; папка уже существует':
+    'Connection established; the folder already exists',
+  'Синхронизация уже выполняется': 'A sync is already running',
+  'Синхронизация завершена с ошибками': 'Sync finished with errors',
+  'И ещё: %1': 'and %1 more',
+  'Журнал сброшен': 'Sync journal reset',
+  'Синхронизирую…': 'Syncing…',
+  'Заполните пароль приложения': 'Fill in the app password',
+  'Заполните адрес сервера и имя пользователя': 'Fill in the server address and username',
+  'Заполните адрес сервера': 'Fill in the server address',
+  'Загрузить с сервера': 'Download from server',
+  'Выгрузить на сервер': 'Upload to server',
+  'Загрузить': 'Download',
+  'Выгрузить': 'Upload',
+  'Односторонний обмен: сервер перезаписывает локальные файлы':
+    'One-way sync: the server overwrites local files',
+  'Односторонний обмен: локальные файлы перезаписывают сервер':
+    'One-way sync: local files overwrite the server',
+  'Удаление на одной стороне приводит к удалению на другой; свежие правки защищены':
+    'Deleting on one side removes it on the other; fresh edits are protected',
+  'Похоже, это не WebDAV-адрес':
+    'This does not look like a WebDAV address. For Nextcloud fill in the cloud address in the Nextcloud server address field; for Yandex Disk choose Yandex Disk as the service',
 };
 
 export const DICT: Record<string, string> = en;

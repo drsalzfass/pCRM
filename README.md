@@ -1,8 +1,8 @@
 # pCRM
 
 A lightweight CRM for psychotherapists that lives inside your Obsidian vault:
-client cards, consultation notes, and two-way synchronization with your own
-Nextcloud — your data never leaves your cloud.
+client cards, consultation notes, a calendar, a daily journal and two-way
+WebDAV synchronization — your data never leaves your cloud.
 
 ## Why
 
@@ -15,156 +15,218 @@ practice, one file per client and per consultation, plain Markdown everywhere.
 - **Clients.** A quick form creates a client card with phone, date and place of
   birth, gender, marital status and an "in therapy" flag. Name suggestions
   appear as you type, duplicate names are numbered automatically.
-- **Consultations.** Date, start time, duration, format (in person / online),
-  fee and presenting request. The presenting request is carried over from the
-  client's most recent session so you can start writing right away.
+- **Consultations.** Date, start time, duration, fee and presenting request.
+  The presenting request is carried over from the client's most recent session
+  so you can start writing right away. Consultations are filed by year and
+  month automatically.
 - **Consultation history in the client card.** Every new consultation is
   automatically linked in the client's card — newest first.
-- **Templates.** Client and consultation templates are plain Markdown files
-  (default folder `_ШАБЛОНЫ`). Built-in templates can be written to your vault
-  with one command and then edited freely.
-- **Two-way sync with Nextcloud.** Changes are uploaded and downloaded through
-  WebDAV. New folders created on another device are picked up automatically.
-  Conflicts are never lost: the losing copy is saved to `Практика/Конфликты`.
-  Deletions are synced (optional) and respect Obsidian's trash preference.
-- **Home page.** A note that opens at startup and when the last tab is closed.
-- **Mobile and tablet.** Touch-friendly forms, 16 px inputs, comfortable tap
-  targets.
-- **Two languages.** English and Russian, chosen automatically.
+- **Calendar.** A month view highlights days with consultations and free days;
+  a click on a day opens or creates that day's note.
+- **Daily journal.** Per-day notes with a task checklist and a dedicated
+  visual style.
+- **Home page.** Quick actions (new client, new consultation) and counters of
+  clients and consultations this month.
+- **Templates.** Client, consultation and daily templates are plain Markdown
+  files (default folder `_ШАБЛОНЫ`). The "Create structure" button in the
+  settings writes the built-in templates to your vault, and you can then edit
+  them freely.
+- **Synchronization.** Two-way WebDAV sync of the whole vault with your own
+  server. Nextcloud and Yandex Disk are supported out of the box.
 
 ## Commands
 
-- New client
-- New consultation
-- Create template files
-- Sync now
-- Open home page
+- **Open home page** — the quick-actions dashboard.
+- **New client** — create a client card.
+- **New consultation** — create a consultation note.
+- **Open calendar** — the month calendar panel.
+- **Sync now** — run the exchange immediately, without waiting for the
+  interval.
 
 ## Installation
 
 ### From Obsidian Community Plugins
 
-Once approved, search for **pCRM** in the Community Plugins browser.
+Search for "pCRM" in the Community plugins tab and install it.
 
 ### Manual
 
-1. Download `main.js`, `manifest.json` and `styles.css` from the
-   [latest release](../../releases/latest).
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest
+   release.
 2. Put them into `<vault>/.obsidian/plugins/pcrm/`.
-3. Reload Obsidian and enable the plugin.
+3. Enable the plugin in the settings.
 
 ## First steps
 
-1. Run **Create template files** from the command palette — the client and
-   consultation templates are written to `_ШАБЛОНЫ/`.
-2. Create your first client and consultation from the ribbon or the command
-   palette.
-3. (Optional) Set up Nextcloud sync: server address, username, app password
-   and a folder on the server. Use **Test connection** to verify.
+1. Set the interface language and check the folder names in the settings —
+   every folder name is editable, and switching the language renames the
+   folders on disk, updating links inside notes.
+2. Press **Create structure** in the settings: all working folders and
+   template files are created.
+3. Add your first client with the **New client** command or from the home
+   page.
+
+## Synchronization
+
+- **Nextcloud.** Choose Nextcloud as the service and enter the cloud address
+  (for example, `https://cloud.example.com`) and your username. The WebDAV
+  endpoint (`https://…/remote.php/dav/files/USERNAME`) is generated
+  automatically. Use an app password, not your login password.
+- **Yandex Disk.** Choose Yandex Disk as the service — the address
+  (`https://webdav.yandex.ru`) is filled in automatically. You need an app
+  password created at id.yandex.ru → Security → App passwords.
+- **Other WebDAV.** Choose "Other (manual)" and enter the full WebDAV address
+  yourself.
+
+The sync covers the whole vault, excluding Obsidian service data (`.obsidian`,
+hidden files) and the plugin's own journal. Files are exchanged by a stamp
+journal; concurrent edits on two devices are resolved in favor of the newer
+version. Two-way deletion is optional; fresh edits (a file changed after the last exchange) are protected and are uploaded instead of being deleted. The settings include one-way sync buttons: "Download from server" (the server overwrites local files) and "Upload to server" (local files overwrite the server). All folder names are configurable in
+the settings, and the server container folder name is set separately. Folder structure is preserved: parent folders are created on the server before upload, and a failure on a single file no longer breaks the exchange.
 
 ## Privacy
 
-pCRM is designed for confidential work. All data stays in your vault and, if
-configured, in your own Nextcloud account — there is no third-party server.
-Client notes are stored as plain Markdown, so treat your vault and cloud
-credentials with the same care as any confidential record.
+Nothing leaves your machine except the files you sync to your own server. The
+plugin talks only to the WebDAV endpoint you configure — no analytics, no
+third-party services.
 
 ## Data model
 
-Consultation notes use YAML frontmatter, which makes them readable by other
-tools (Dataview, Bases):
+The default folder layout (every name is configurable):
 
-```yaml
----
-date: 2026-12-09
-time: 14:00
-duration: 50
-format: Очная консультация
-cost: 3500
-tags:
-- консультация
-client: Анна
----
 ```
+Практика/
+  Клиенты/           one card per client
+  Консультации/      ГГГГ/ММ/ГГГГ-ММ-ДД ЧЧ-ММ.md
+Проекты/
+Энциклопедия/
+Ежедневник/          one note per day, with a task checklist
+Заметки/
+Книги/
+Обучение/            Лекции, Семинары, Тренинги
+_ФАЙЛЫ/              attachments
+_ШАБЛОНЫ/            editable templates
+```
+
+Client card frontmatter: `фио`, `имя`, `отчество`, `фамилия`, `дата рождения`,
+`место рождения`, `пол`, `семейное положение`, `контактный телефон`,
+`в терапии`, `создан`.
+
+Consultation note frontmatter: `клиент`, `дата консультации`,
+`время консультации`, `длительность`, `стоимость`, `запрос`.
+
+Daily note frontmatter: `дата`, `дата создания`, `cssclasses: pcrm-daily`.
 
 # pCRM
 
-Облегченная CRM для психотерапевтов, которая работает внутри вашего хранилища в Obsidian:
-карточки клиентов, записи консультаций и двусторонняя синхронизация с вашим собственным
-Nextcloud — ваши данные никогда не покинут ваше облако.
+Лёгкий CRM для психотерапевта внутри вашего хранилища Obsidian: карточки
+клиентов, заметки консультаций, календарь, ежедневник и двусторонняя
+синхронизация по WebDAV — данные остаются в вашем облаке.
 
 ## Зачем
 
-Психотерапевты, ведущие частную практику, часто ведут записи о сеансах в текстовом редакторе,
-приложении для заметок или на бумаге. pCRM позволяет вести учет в Obsidian: по одной папке на
-каждую практику, по одному файлу на каждого клиента и на каждую консультацию, везде используется простой формат Markdown.
+Частнопрактикующие психологи часто ведут записи сеансов в текстовом редакторе,
+заметках или на бумаге. pCRM переносит учёт в Obsidian: одна папка практики,
+один файл на клиента и на консультацию, везде обычный Markdown.
 
 ## Возможности
 
-- **Клиенты.** С помощью быстрой формы создается карточка клиента с указанием номера телефона, даты и места
-рождения, пола, семейного положения и отметки о том, что клиент проходит психотерапию. Предлагаемые варианты имени
- появляются по мере ввода, повторяющиеся имена нумеруются автоматически.
-- **Консультации.** Дата, время начала, продолжительность, формат (очно / онлайн),
-стоимость и запрос на консультацию. Запрос на консультацию берется из последней записи о сеансе клиента,
-поэтому вы можете сразу приступить к записи.
-- **История консультаций в карточке клиента.** Каждая новая консультация автоматически
-добавляется в карточку клиента — в хронологическом порядке.
-- **Шаблоны.** Шаблоны для клиентов и консультаций представляют собой файлы в формате Markdown.
- (папка по умолчанию `_ШАБЛОНЫ`). Встроенные шаблоны можно записать в хранилище
- с помощью одной команды, а затем свободно редактировать. 
-- **Двусторонняя синхронизация с Nextcloud.** Изменения загружаются и выгружаются через
- WebDAV. Новые папки, созданные на другом устройстве, добавляются автоматически. 
-  Конфликты никогда не приводят к потере данных: проигрывающая копия сохраняется в папке `Practice/Conflicts'.
-  Удаления синхронизируются (по желанию) и соответствуют настройкам корзины в Obsidian. 
-- **Домашняя страница.** Заметка, которая открывается при запуске и при закрытии последней вкладки. 
-- **Для мобильных устройств и планшетов.** Удобные сенсорные формы, поля ввода размером 16 пикселей, удобные тапы. 
-- **Два языка.** Английский и русский, выбираются автоматически. 
+- **Клиенты.** Быстрая форма создаёт карточку с телефоном, датой и местом
+  рождения, полом, семейным положением и признаком «в терапии». Имена
+  подсказываются при вводе, повторяющиеся имена нумеруются автоматически.
+- **Консультации.** Дата, время начала, длительность, стоимость и запрос.
+  Запрос переносится из последней консультации клиента, чтобы можно было
+  сразу писать. Консультации автоматически раскладываются по годам и месяцам.
+- **История консультаций в карточке клиента.** Каждая новая консультация
+  автоматически попадает в список в карточке — свежие сверху.
+- **Календарь.** Панель месяца подсвечивает дни с консультациями и свободные
+  дни; клик по дню открывает или создаёт заметку дня.
+- **Ежедневник.** Заметки по датам со списком задач и отдельным оформлением.
+- **Главная страница.** Быстрые действия (новый клиент, новая консультация) и
+  счётчики клиентов и консультаций за месяц.
+- **Шаблоны.** Шаблоны клиента, консультации и ежедневника — обычные
+  Markdown-файлы (папка `_ШАБЛОНЫ`). Кнопка «Создать структуру» в настройках
+  записывает встроенные шаблоны в хранилище, дальше их можно править свободно.
+- **Синхронизация.** Двусторонний обмен всем хранилищем с вашим собственным
+  сервером по WebDAV. Nextcloud и Яндекс Диск поддерживаются из коробки.
 
 ## Команды
 
-- Новый клиент
-- Новая консультация
-- Создать файлы шаблонов
-- Синхронизировать сейчас
-- Открыть домашнюю страницу
+- **Открыть главную страницу** — панель быстрых действий.
+- **Новый клиент** — создать карточку клиента.
+- **Новая консультация** — создать заметку консультации.
+- **Открыть календарь** — панель календаря месяца.
+- **Синхронизировать сейчас** — запустить обмен немедленно, без ожидания
+  интервала.
 
 ## Установка
 
-### Из плагинов сообщества Obsidian
+### Из плагинов сообщества
 
-После одобрения найдите **pCRM** в браузере плагинов сообщества. 
+Найдите «pCRM» на вкладке плагинов сообщества и установите.
 
 ### Ручная установка
 
-1. Скачайте `main.js`, `manifest.json` и `styles.css` из
-   [последнего релиза](../../releases/latest).
-2. Поместите их в `<vault>/.obsidian/plugins/pcrm/`.
-3. Перезагрузите Obsidian и включите плагин.
+1. Скачайте `main.js`, `manifest.json` и `styles.css` из последнего релиза.
+2. Положите их в `<хранилище>/.obsidian/plugins/pcrm/`.
+3. Включите плагин в настройках.
 
-1. Запустите **Создание файлов шаблонов** из палитры команд — шаблоны клиента и консультации будут записаны в `_ШАБЛОНЫ/`.
-2. Создайте своего первого клиента и консультацию с помощью ленты или команды
-   палитра.
-3. (Необязательно) Настройте синхронизацию с Nextcloud: адрес сервера, имя пользователя, пароль для приложения и папку на сервере. Для проверки используйте **тестирование подключения**.
+## Первые шаги
+
+1. Выберите язык интерфейса и проверьте имена папок в настройках — каждое имя
+   можно изменить, а смена языка переименовывает папки на диске, обновляя
+   ссылки в заметках.
+2. Нажмите **Создать структуру** в настройках: создадутся все рабочие папки и
+   файлы шаблонов.
+3. Добавьте первого клиента командой **Новый клиент** или с главной страницы.
+
+## Синхронизация
+
+- **Nextcloud.** Выберите Nextcloud как сервис и укажите адрес облака
+  (например, `https://cloud.example.com`) и имя пользователя. WebDAV-адрес
+  (`https://…/remote.php/dav/files/ИМЯ_ПОЛЬЗОВАТЕЛЯ`) подставится
+  автоматически. Используйте пароль приложения, а не пароль входа.
+- **Яндекс Диск.** Выберите Яндекс Диск — адрес (`https://webdav.yandex.ru`)
+  подставится автоматически. Понадобится пароль приложения: id.yandex.ru →
+  Безопасность → Пароли приложений.
+- **Другой WebDAV.** Выберите «Другой (вручную)» и укажите полный WebDAV-адрес
+  самостоятельно.
+
+Синхронизация охватывает всё хранилище, кроме служебных данных Obsidian
+(`.obsidian`, скрытые файлы) и журнала штампов плагина. Обмен ведётся по
+журналу штампов; одновременные правки с двух устройств решаются в пользу
+более свежей версии. Двустороннее удаление включается отдельно: свежие правки (файл, изменённый после последнего обмена) защищены — такой файл выгружается вместо удаления. В настройках есть кнопки направленного обмена: «Загрузить с сервера» (сервер перезаписывает локальные файлы) и «Выгрузить на сервер» (локальные файлы перезаписывают сервер). Все имена
+папок настраиваются, имя папки-контейнера на сервере задаётся отдельно. Структура папок сохраняется: перед выгрузкой файла плагин создаёт недостающие папки на сервере, а сбой на отдельном файле не прерывает обмен.
 
 ## Конфиденциальность
 
-pCRM предназначена для конфиденциальной работы. Все данные хранятся в вашем хранилище и, если настроено, в вашей учетной записи Nextcloud — никаких сторонних серверов. 
-Заметки клиентов хранятся в формате Markdown, поэтому относитесь к своему хранилищу и учетным данным в облаке с такой же осторожностью, как к любым конфиденциальным данным. 
+Ничего не покидает ваш компьютер, кроме файлов, которые вы синхронизируете со
+своим сервером. Плагин обращается только к настроенному вами WebDAV-адресу —
+без аналитики и сторонних сервисов.
 
 ## Модель данных
 
-Заметки о консультациях содержат фронтиспис в формате YAML, что делает их доступными для чтения в других
-инструментах (Dataview, Bases):
+Стандартная структура папок (все имена настраиваются):
 
-```yaml
----
-дата: 2026-12-09
-время: 14:00
-длительность: 50
-формат: Очно
-стоимость: 3500
-tags:
-  - консультация
-клиент: Анна
----
 ```
+Практика/
+  Клиенты/           одна карточка на клиента
+  Консультации/      ГГГГ/ММ/ГГГГ-ММ-ДД ЧЧ-ММ.md
+Проекты/
+Энциклопедия/
+Ежедневник/          заметка на каждый день, со списком задач
+Заметки/
+Книги/
+Обучение/            Лекции, Семинары, Тренинги
+_ФАЙЛЫ/              вложения
+_ШАБЛОНЫ/            редактируемые шаблоны
+```
+
+Frontmatter карточки клиента: `фио`, `имя`, `отчество`, `фамилия`,
+`дата рождения`, `место рождения`, `пол`, `семейное положение`,
+`контактный телефон`, `в терапии`, `создан`.
+
+Frontmatter консультации: `клиент`, `дата консультации`,
+`время консультации`, `длительность`, `стоимость`, `запрос`.
+
+Frontmatter ежедневника: `дата`, `дата создания`, `cssclasses: pcrm-daily`.

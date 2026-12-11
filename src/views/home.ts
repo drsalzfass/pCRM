@@ -99,14 +99,14 @@ export class HomeView extends ItemView {
 
     // статистика
     const clientsDir = this.app.vault.getAbstractFileByPath(
-      `${this.plugin.settings.folderPractice}/Клиенты`,
+      `${this.plugin.sub('clients')}`,
     );
     let clientCount = 0;
     if (clientsDir instanceof TFolder) {
       clientCount = clientsDir.children.filter((c) => c instanceof TFile).length;
     }
     const consDir = this.app.vault.getAbstractFileByPath(
-      `${this.plugin.settings.folderPractice}/Консультации`,
+      `${this.plugin.sub('consultations')}`,
     );
     const monthPrefix = moment().format('YYYY-MM');
     let consCount = 0;

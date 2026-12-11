@@ -280,7 +280,7 @@ export class ClientPickerModal extends FuzzySuggestModal<TFile> {
 
   getItems(): TFile[] {
     const dir = this.plugin.app.vault.getAbstractFileByPath(
-      `${this.plugin.settings.folderPractice}/Клиенты`,
+      `${this.plugin.sub('clients')}`,
     );
     const out: TFile[] = [];
     if (dir instanceof TFolder) {

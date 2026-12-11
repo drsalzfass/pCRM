@@ -79,7 +79,7 @@ export class CalendarView extends ItemView {
    *  Ежедневника или консультации. Посторонние файлы игнорируются. */
   private scheduleRedraw(path: string): void {
     const s = this.plugin.settings;
-    const prefixes = [s.folderJournal, `${s.folderPractice}/Консультации`].map(
+    const prefixes = [s.folderJournal, `${s.folderPractice}/${this.plugin.sub('consultations')}`].map(
       (p) => (p.endsWith('/') ? p : p + '/'),
     );
     if (!prefixes.some((p) => path.startsWith(p))) return;
@@ -125,7 +125,7 @@ export class CalendarView extends ItemView {
    *  предупреждение в консоль, а не пропадают молча. */
   private async itemsByMonth(): Promise<Map<string, CalendarItem[]>> {
     const map = new Map<string, CalendarItem[]>();
-    const folder = `${this.plugin.settings.folderPractice}/Консультации`;
+    const folder = `${this.plugin.settings.folderPractice}/${this.plugin.sub('consultations')}`;
     const prefix = folder + '/';
     const monthPrefix = `${this.year}-${('0' + (this.month + 1)).slice(-2)}-`;
     const files = this.app.vault
