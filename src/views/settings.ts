@@ -8,6 +8,8 @@ export interface PcrmSettings {
   useCalendar: boolean;
 
   folderPractice: string;
+  subfolderClients: string;
+  subfolderConsultations: string;
   folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
@@ -39,6 +41,8 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   useCalendar: true,
 
   folderPractice: 'Практика',
+  subfolderClients: 'Клиенты',
+  subfolderConsultations: 'Консультации',
   folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
@@ -62,6 +66,70 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
 
   hideServiceFolders: false,
   showServiceFolderButton: true,
+};
+
+/** Стандартные имена папок и шаблонов для выбранного языка.
+ *  Применяются при переключении языка — значения настроек перезаписываются. */
+export function languageFolderNames(
+  lang: 'ru' | 'en',
+): Pick<
+  PcrmSettings,
+  | 'folderPractice'
+  | 'subfolderClients'
+  | 'subfolderConsultations'
+  | 'folderProjects'
+  | 'folderEncyclopedia'
+  | 'folderJournal'
+  | 'folderNotes'
+  | 'folderBooks'
+  | 'folderLearning'
+  | 'folderFiles'
+  | 'templateClient'
+  | 'templateConsultation'
+  | 'templateDaily'
+> {
+  if (lang === 'en') {
+    return {
+      folderPractice: 'Practice',
+      subfolderClients: 'Clients',
+      subfolderConsultations: 'Consultations',
+      folderProjects: 'Projects',
+      folderEncyclopedia: 'Encyclopedia',
+      folderJournal: 'Journal',
+      folderNotes: 'Notes',
+      folderBooks: 'Books',
+      folderLearning: 'Learning',
+      folderFiles: '_FILES',
+      templateClient: '_Templates/Client.md',
+      templateConsultation: '_Templates/Consultation.md',
+      templateDaily: '_Templates/Day.md',
+    };
+  }
+  return {
+    folderPractice: 'Практика',
+    subfolderClients: 'Клиенты',
+    subfolderConsultations: 'Консультации',
+    folderProjects: 'Проекты',
+    folderEncyclopedia: 'Энциклопедия',
+    folderJournal: 'Ежедневник',
+    folderNotes: 'Заметки',
+    folderBooks: 'Книги',
+    folderLearning: 'Обучение',
+    folderFiles: '_ФАЙЛЫ',
+    templateClient: '_ШАБЛОНЫ/Клиент.md',
+    templateConsultation: '_ШАБЛОНЫ/Консультация.md',
+    templateDaily: '_ШАБЛОНЫ/День.md',
+  };
+}
+
+/** Имена служебных подпапок по языкам: Лекции/Lectures и т.д.
+ *  Клиенты и Консультации теперь настраиваются отдельно и здесь не заданы. */
+export const SUBFOLDER_NAMES: Record<
+  'ru' | 'en',
+  Record<'lectures' | 'seminars' | 'trainings', string>
+> = {
+  ru: { lectures: 'Лекции', seminars: 'Семинары', trainings: 'Тренинги' },
+  en: { lectures: 'Lectures', seminars: 'Seminars', trainings: 'Trainings' },
 };
 
 export class PcrmSettingTab extends PluginSettingTab {
@@ -89,11 +157,16 @@ export class PcrmSettingTab extends PluginSettingTab {
           .addOption('en', t('Английский'))
           .setValue(s.language)
           .onChange((v) => {
-            s.language = v === 'en' ? 'en' : 'ru';
-            setLanguage(s.language);
+            const next: 'ru' | 'en' = v === 'en' ? 'en' : 'ru';
+            if (next === s.language) return;
+            const oldLang = s.language;
+            s.language = next;
+            setLanguage(next);
+            Object.assign(s, languageFolderNames(next));
             void this.plugin.saveAll();
-            this.plugin.refreshServiceFolders(); // подпись кнопки-глаза
-            this.display(); // перерисовать саму страницу настроек
+            void this.plugin.renameLanguageFolders(oldLang);
+            this.plugin.refreshServiceFolders();
+            this.display();
           }),
       );
 
@@ -121,8 +194,12 @@ export class PcrmSettingTab extends PluginSettingTab {
     // ---------- Папки ----------
     containerEl.createEl('h2', { text: t('Папки') });
 
-    const folderFields: Array<[keyof PcrmSettings, string, string]> = [
+    // Четвёртый элемент — признак подпапки: строка сдвигается и
+    // подчёркивается линией, чтобы было видно, к какой папке она относится.
+    const folderFields: Array<[keyof PcrmSettings, string, string, boolean?]> = [
       ['folderPractice', 'Практика', 'Основная папка клиентов и консультаций'],
+      ['subfolderClients', 'Клиенты', 'Подпапка папки «Практика»', true],
+      ['subfolderConsultations', 'Консультации', 'Подпапка папки «Практика»', true],
       ['folderProjects', 'Проекты', 'Рабочие проекты'],
       ['folderEncyclopedia', 'Энциклопедия', 'Справочные заметки'],
       ['folderJournal', 'Ежедневник', 'Заметки дня по датам'],
@@ -131,18 +208,26 @@ export class PcrmSettingTab extends PluginSettingTab {
       ['folderLearning', 'Обучение', 'Лекции, семинары и тренинги'],
       ['folderFiles', '_ФАЙЛЫ', 'Служебная папка вложений'],
     ];
-    for (const [key, label, desc] of folderFields) {
-      new Setting(containerEl)
-        .setName(t(label))
-        .setDesc(t(desc))
-        .addText((tx) => {
-          tx.setValue(String(s[key])).onChange((v) => {
-            (s as unknown as Record<string, unknown>)[key] = v;
-            void this.plugin.saveAll();
-          });
-          tx.inputEl.addEventListener('blur', () => this.plugin.refreshFolderIcons());
+    for (const [key, label, desc, isSub] of folderFields) {
+      const setting = new Setting(containerEl).setName(t(label)).setDesc(t(desc));
+      if (isSub) setting.setClass('pcrm-sub-setting');
+      setting.addText((tx) => {
+        tx.setValue(String(s[key])).onChange((v) => {
+          (s as unknown as Record<string, unknown>)[key] = v;
+          void this.plugin.saveAll();
         });
+        tx.inputEl.addEventListener('blur', () => this.plugin.refreshFolderIcons());
+      });
     }
+
+    new Setting(containerEl)
+      .setName(t('Создать структуру'))
+      .setDesc(t('Создаёт все папки и файлы шаблонов по текущим настройкам'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Создать')).onClick(() => {
+          void this.plugin.createStructure();
+        }),
+      );
 
     new Setting(containerEl)
       .setName(t('Иконка скрытия служебных папок в проводнике'))

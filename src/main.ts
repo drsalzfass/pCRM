@@ -11,7 +11,13 @@ import {
 import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
 import { ConsultationFormData, ClientFormModal, ConsultationFormModal } from './modals';
-import { PcrmSettings, DEFAULT_SETTINGS, PcrmSettingTab } from './views/settings';
+import {
+  PcrmSettings,
+  DEFAULT_SETTINGS,
+  PcrmSettingTab,
+  languageFolderNames,
+  SUBFOLDER_NAMES,
+} from './views/settings';
 import { SyncService, Stamp } from './sync';
 import { CLIENT_TEMPLATE, CONSULTATION_TEMPLATE, DAILY_TEMPLATE, yamlValue, applyPlaceholders, frontmatterValue, sectionText, ensureDailyCssClass } from './templates';
 import { CalendarView } from './views/calendar';
@@ -31,6 +37,20 @@ export default class PcrmPlugin extends Plugin {
   private emptyCheckTimer: number | null = null;
   private lastMeaningfulLeaves = -1;
   private calendarRibbonEl: HTMLElement | null = null;
+
+  /** Имя подпапки: Клиенты и Консультации берутся из настроек,
+   *  Лекции, Семинары и Тренинги — из словаря по языку. */
+  private sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string {
+    const s = this.settings;
+    if (kind === 'clients') return s.subfolderClients;
+    if (kind === 'consultations') return s.subfolderConsultations;
+    return SUBFOLDER_NAMES[this.settings.language][kind];
+  }
+
+  /** Служебные папки, скрываемые кнопкой-глазом: папка шаблонов и вложений. */
+  private serviceFolders(): string[] {
+    return [t('_ШАБЛОНЫ'), this.settings.folderFiles].filter((n) => n.trim().length > 0);
+  }
 
   async onload(): Promise<void> {
     this.sync = new SyncService(this);
@@ -113,12 +133,10 @@ export default class PcrmPlugin extends Plugin {
       this.app.workspace.on('layout-change', () => this.scheduleEmptyWorkspaceCheck()),
     );
 
+    // Папки при загрузке не создаются — только по кнопке «Создать структуру».
     this.app.workspace.onLayoutReady(() => {
-      void this.ensureStructure().then(() => {
-        this.decorateExplorer();
-        this.watchExplorer();
-      });
-      // применяем сохранённое скрытие служебных папок и кнопку сразу при старте
+      this.decorateExplorer();
+      this.watchExplorer();
       this.refreshServiceFolders();
       this.startSyncTimer();
       if (this.settings.syncEnabled && this.settings.syncUrl.trim()) {
@@ -175,23 +193,24 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Папки ----------
 
-  /** Создаёт рабочую структуру папок. Публично вызывается из onload. */
+  /** Создаёт рабочую структуру папок по текущим настройкам.
+   *  Вызывается только кнопкой «Создать структуру», не при загрузке. */
   async ensureStructure(): Promise<void> {
     const s = this.settings;
     const folders = [
       s.folderPractice,
+      `${s.folderPractice}/${this.sub('clients')}`,
+      `${s.folderPractice}/${this.sub('consultations')}`,
       s.folderProjects,
-      `${s.folderPractice}/Клиенты`,
-      `${s.folderPractice}/Консультации`,
       s.folderEncyclopedia,
       s.folderJournal,
       s.folderNotes,
       s.folderBooks,
-      `${s.folderLearning}/Лекции`,
-      `${s.folderLearning}/Семинары`,
-      `${s.folderLearning}/Тренинги`,
+      `${s.folderLearning}/${this.sub('lectures')}`,
+      `${s.folderLearning}/${this.sub('seminars')}`,
+      `${s.folderLearning}/${this.sub('trainings')}`,
       s.folderFiles,
-      '_ШАБЛОНЫ',
+      t('_ШАБЛОНЫ'),
     ].filter((d) => d.trim().length > 0);
     for (const folder of folders) {
       try {
@@ -200,6 +219,13 @@ export default class PcrmPlugin extends Plugin {
         console.error(`[pCRM] не удалось создать папку ${folder}:`, e);
       }
     }
+  }
+
+  /** Кнопка «Создать структуру»: папки по текущим настройкам + уведомление. */
+  async createStructure(): Promise<void> {
+    await this.ensureStructure();
+    new Notice(t('Структура создана'));
+    this.scheduleSync();
   }
 
   /** Создаёт папку со всеми промежуточными уровнями. */
@@ -222,29 +248,104 @@ export default class PcrmPlugin extends Plugin {
     }
   }
 
+  // ---------- Переименование при смене языка ----------
+
+  /** Полный список переименований при смене языка: подпапки, верхние папки,
+   *  папка шаблонов и файлы шаблонов. Пары [старый путь, новый путь].
+   *  Подпапки идут первыми — их пути построены от ещё не переименованных
+   *  верхних папок старого языка. */
+  private languageRenamePairs(oldLang: 'ru' | 'en'): Array<[string, string]> {
+    const from = languageFolderNames(oldLang);
+    const to = languageFolderNames(this.settings.language);
+    const sfOld = SUBFOLDER_NAMES[oldLang];
+    const sfNew = SUBFOLDER_NAMES[this.settings.language];
+    const pairs: Array<[string, string]> = [];
+    const push = (o: string, n: string): void => {
+      if (o && n && o !== n) pairs.push([o, n]);
+    };
+    push(
+      `${from.folderPractice}/${from.subfolderClients}`,
+      `${to.folderPractice}/${to.subfolderClients}`,
+    );
+    push(
+      `${from.folderPractice}/${from.subfolderConsultations}`,
+      `${to.folderPractice}/${to.subfolderConsultations}`,
+    );
+    push(`${from.folderLearning}/${sfOld.lectures}`, `${to.folderLearning}/${sfNew.lectures}`);
+    push(`${from.folderLearning}/${sfOld.seminars}`, `${to.folderLearning}/${sfNew.seminars}`);
+    push(`${from.folderLearning}/${sfOld.trainings}`, `${to.folderLearning}/${sfNew.trainings}`);
+    push(from.folderPractice, to.folderPractice);
+    push(from.folderProjects, to.folderProjects);
+    push(from.folderEncyclopedia, to.folderEncyclopedia);
+    push(from.folderJournal, to.folderJournal);
+    push(from.folderNotes, to.folderNotes);
+    push(from.folderBooks, to.folderBooks);
+    push(from.folderLearning, to.folderLearning);
+    push(from.folderFiles, to.folderFiles);
+    // файлы шаблонов внутри папки шаблонов
+    const oldTplDir = from.templateClient.split('/')[0] ?? '';
+    const newTplDir = to.templateClient.split('/')[0] ?? '';
+    for (const [o, n] of [
+      [from.templateClient, to.templateClient],
+      [from.templateConsultation, to.templateConsultation],
+      [from.templateDaily, to.templateDaily],
+    ] as Array<[string, string]>) {
+      const ob = o.split('/').pop() ?? '';
+      const nb = n.split('/').pop() ?? '';
+      if (ob !== nb) push(`${oldTplDir}/${ob}`, `${newTplDir}/${nb}`);
+    }
+    push(oldTplDir, newTplDir);
+    return pairs;
+  }
+
+  /** Переименовывает существующие папки и шаблоны со старого языка на новый.
+   *  fileManager.renameFile обновляет ссылки в заметках. Папка переименовывается
+   *  только если старая есть на диске, а новой ещё нет — конфликты не трогаем. */
+  async renameLanguageFolders(oldLang: 'ru' | 'en'): Promise<void> {
+    let renamed = 0;
+    for (const [oldPath, newPath] of this.languageRenamePairs(oldLang)) {
+      if (oldPath.toLowerCase() === newPath.toLowerCase()) continue;
+      const existing = this.app.vault.getAbstractFileByPath(oldPath);
+      if (!(existing instanceof TFolder) && !(existing instanceof TFile)) continue;
+      if (this.app.vault.getAbstractFileByPath(newPath)) continue;
+      try {
+        await this.app.fileManager.renameFile(existing, newPath);
+        renamed++;
+      } catch (e) {
+        console.error(`[pCRM] не удалось переименовать ${oldPath}:`, e);
+      }
+    }
+    this.decorateExplorer();
+    if (renamed > 0) this.scheduleSync();
+  }
+
   // ---------- Иконки папок ----------
 
   /** Иконки папок в проводнике; вся графика — в styles.css.
-   *  Служебные _ШАБЛОНЫ и _ФАЙЛЫ — без иконок.
+   *  Служебные папки — без иконок.
    *  parent — привязка по полному пути (для подпапок),
    *  без parent — по имени папки на любом уровне. */
-  private static readonly FOLDER_ICONS: Array<{
+  private readonly FOLDER_ICONS: Array<{
     get: (s: PcrmSettings) => string;
     cls: string; // CSS-класс вида pcrm-folder-icon-<cls>
     parent?: (s: PcrmSettings) => string;
   }> = [
     { get: (s) => s.folderPractice, cls: 'practice' },
+    { get: (s) => s.subfolderClients, cls: 'clients', parent: (s) => s.folderPractice },
+    {
+      get: (s) => s.subfolderConsultations,
+      cls: 'consultations',
+      parent: (s) => s.folderPractice,
+    },
     { get: (s) => s.folderProjects, cls: 'projects' },
     { get: (s) => s.folderEncyclopedia, cls: 'encyclopedia' },
     { get: (s) => s.folderJournal, cls: 'journal' },
     { get: (s) => s.folderNotes, cls: 'notes' },
     { get: (s) => s.folderBooks, cls: 'books' },
     { get: (s) => s.folderLearning, cls: 'learning' },
-    { get: () => 'Лекции', cls: 'lectures', parent: (s) => s.folderLearning },
-    { get: () => 'Семинары', cls: 'seminars', parent: (s) => s.folderLearning },
-    { get: () => 'Тренинги', cls: 'trainings', parent: (s) => s.folderLearning },
-    { get: () => 'Клиенты', cls: 'clients', parent: (s) => s.folderPractice },
-    { get: () => 'Консультации', cls: 'consultations', parent: (s) => s.folderPractice },
+    { get: () => this.sub('lectures'), cls: 'lectures', parent: (s) => s.folderLearning },
+    { get: () => this.sub('seminars'), cls: 'seminars', parent: (s) => s.folderLearning },
+    { get: () => this.sub('trainings'), cls: 'trainings', parent: (s) => s.folderLearning },
   ];
 
   /** Расставляет иконки рабочих папок в проводнике. */
@@ -254,7 +355,7 @@ export default class PcrmPlugin extends Plugin {
     const container = leaf.view.containerEl;
     this.applyServiceFolderHiding(container);
     const iconByPath = new Map<string, string>();
-    for (const item of PcrmPlugin.FOLDER_ICONS) {
+    for (const item of this.FOLDER_ICONS) {
       const name = item.get(this.settings).trim();
       if (!name) continue;
       if (item.parent) {
@@ -315,9 +416,6 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Служебные папки в проводнике ----------
 
-  /** Служебные папки, которые кнопка в проводнике скрывает и показывает. */
-  private static readonly SERVICE_FOLDERS = ['_ШАБЛОНЫ', '_ФАЙЛЫ'];
-
   /** Добавляет кнопку скрытия/показа служебных папок в шапку проводника. */
   private addExplorerButton(): void {
     if (!this.settings.showServiceFolderButton) {
@@ -367,7 +465,7 @@ export default class PcrmPlugin extends Plugin {
 
   /** Помечает служебные папки классом; саму видимость управляет CSS. */
   private applyServiceFolderHiding(container: HTMLElement): void {
-    const names = new Set(PcrmPlugin.SERVICE_FOLDERS.map((n) => n.toLowerCase()));
+    const names = new Set(this.serviceFolders().map((n) => n.toLowerCase()));
     container.querySelectorAll<HTMLElement>('.nav-folder-title[data-path]').forEach((el) => {
       const item = (el.closest('.tree-item') ?? el.closest('.nav-folder')) as HTMLElement | null;
       const target = item ?? el;
@@ -479,7 +577,7 @@ export default class PcrmPlugin extends Plugin {
         new Notice(t('Укажите имя или фамилию'));
         return;
       }
-      const dir = `${this.settings.folderPractice}/Клиенты`;
+      const dir = `${this.settings.folderPractice}/${this.sub('clients')}`;
       const tail = data['дата рождения'] ? ` ${data['дата рождения']}` : '';
       let path = `${dir}/${fio}${tail}.md`;
       let n = 2;
@@ -510,7 +608,7 @@ export default class PcrmPlugin extends Plugin {
 
   /** Форма новой консультации: поиск клиента, параметры, запрос и результат. */
   async createConsultation(): Promise<void> {
-    const dir = `${this.settings.folderPractice}/Клиенты`;
+    const dir = `${this.settings.folderPractice}/${this.sub('clients')}`;
     const folder = this.app.vault.getAbstractFileByPath(dir);
     const clients =
       folder instanceof TFolder
@@ -532,7 +630,7 @@ export default class PcrmPlugin extends Plugin {
     const time = data.время || moment().format('HH:mm');
     const name = `${date} ${time.replace(':', '-')}`;
     // Консультации раскладываются по годам и месяцам: «Консультации/ГГГГ/ММ/…»
-    const dir = `${this.settings.folderPractice}/Консультации/${date.slice(0, 4)}/${date.slice(5, 7)}`;
+    const dir = `${this.settings.folderPractice}/${this.sub('consultations')}/${date.slice(0, 4)}/${date.slice(5, 7)}`;
     let path = `${dir}/${name}.md`;
     let n = 2;
     while (this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
@@ -560,7 +658,7 @@ export default class PcrmPlugin extends Plugin {
 
   /** Последняя консультация клиента: запрос и ожидаемый результат из неё. */
   async readPreviousConsultation(client: TFile): Promise<{ request: string; result: string }> {
-    const dir = `${this.settings.folderPractice}/Консультации`;
+    const dir = `${this.settings.folderPractice}/${this.sub('consultations')}`;
     const folder = this.app.vault.getAbstractFileByPath(dir);
     if (!(folder instanceof TFolder)) return { request: '', result: '' };
     // Обход рекурсивный: после перехода на «ГГГГ/ММ» консультации лежат
@@ -637,7 +735,7 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Шаблоны ----------
 
-  /** Перезаписывает шаблоны «Клиент» и «Консультация» встроенными версиями. */
+  /** Перезаписывает шаблоны «Клиент», «Консультация» и «День» встроенными версиями. */
   async createTemplateFiles(): Promise<void> {
     const targets: Array<[string, string]> = [
       [this.settings.templateClient, CLIENT_TEMPLATE],

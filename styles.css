@@ -575,3 +575,10 @@
 body.pcrm-hide-service-folders .pcrm-service-folder {
   display: none;
 }
+
+/* Подпапки в настройках: отступ и линия, показывающие принадлежность к папке выше */
+.pcrm-sub-setting {
+  margin-left: 28px;
+  border-left: 2px solid var(--background-modifier-border);
+  padding-left: 8px;
+}
