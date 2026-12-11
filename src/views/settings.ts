@@ -16,6 +16,9 @@ export interface PcrmSettings {
   folderNotes: string;
   folderBooks: string;
   folderLearning: string;
+  subfolderLectures: string;
+  subfolderSeminars: string;
+  subfolderTrainings: string;
   folderFiles: string;
 
   templateClient: string;
@@ -49,11 +52,14 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   folderNotes: 'Заметки',
   folderBooks: 'Книги',
   folderLearning: 'Обучение',
+  subfolderLectures: 'Лекции',
+  subfolderSeminars: 'Семинары',
+  subfolderTrainings: 'Тренинги',
   folderFiles: '_ФАЙЛЫ',
 
   templateClient: '_ШАБЛОНЫ/Клиент.md',
   templateConsultation: '_ШАБЛОНЫ/Консультация.md',
-  templateDaily: '_ШАБЛОНЫ/День.md',
+  templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
 
   syncEnabled: false,
   syncUrl: '',
@@ -83,6 +89,9 @@ export function languageFolderNames(
   | 'folderNotes'
   | 'folderBooks'
   | 'folderLearning'
+  | 'subfolderLectures'
+  | 'subfolderSeminars'
+  | 'subfolderTrainings'
   | 'folderFiles'
   | 'templateClient'
   | 'templateConsultation'
@@ -99,10 +108,13 @@ export function languageFolderNames(
       folderNotes: 'Notes',
       folderBooks: 'Books',
       folderLearning: 'Learning',
+      subfolderLectures: 'Lectures',
+      subfolderSeminars: 'Seminars',
+      subfolderTrainings: 'Trainings',
       folderFiles: '_FILES',
-      templateClient: '_Templates/Client.md',
-      templateConsultation: '_Templates/Consultation.md',
-      templateDaily: '_Templates/Day.md',
+      templateClient: '_TEMPLATES/Client.md',
+      templateConsultation: '_TEMPLATES/Consultation.md',
+      templateDaily: '_TEMPLATES/Journal.md',
     };
   }
   return {
@@ -115,22 +127,15 @@ export function languageFolderNames(
     folderNotes: 'Заметки',
     folderBooks: 'Книги',
     folderLearning: 'Обучение',
+    subfolderLectures: 'Лекции',
+    subfolderSeminars: 'Семинары',
+    subfolderTrainings: 'Тренинги',
     folderFiles: '_ФАЙЛЫ',
     templateClient: '_ШАБЛОНЫ/Клиент.md',
     templateConsultation: '_ШАБЛОНЫ/Консультация.md',
-    templateDaily: '_ШАБЛОНЫ/День.md',
+    templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
   };
 }
-
-/** Имена служебных подпапок по языкам: Лекции/Lectures и т.д.
- *  Клиенты и Консультации теперь настраиваются отдельно и здесь не заданы. */
-export const SUBFOLDER_NAMES: Record<
-  'ru' | 'en',
-  Record<'lectures' | 'seminars' | 'trainings', string>
-> = {
-  ru: { lectures: 'Лекции', seminars: 'Семинары', trainings: 'Тренинги' },
-  en: { lectures: 'Lectures', seminars: 'Seminars', trainings: 'Trainings' },
-};
 
 export class PcrmSettingTab extends PluginSettingTab {
   plugin: PcrmPlugin;
@@ -146,7 +151,7 @@ export class PcrmSettingTab extends PluginSettingTab {
     const s = this.plugin.settings;
 
     // ---------- Общие ----------
-    containerEl.createEl('h2', { text: t('Общие') });
+    new Setting(containerEl).setName(t('Общие')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Язык интерфейса'))
@@ -159,12 +164,31 @@ export class PcrmSettingTab extends PluginSettingTab {
           .onChange((v) => {
             const next: 'ru' | 'en' = v === 'en' ? 'en' : 'ru';
             if (next === s.language) return;
+            // снимок фактических имён ДО перезаписи: по нему ищем папки на диске
+            const fromNames = {
+              folderPractice: s.folderPractice,
+              subfolderClients: s.subfolderClients,
+              subfolderConsultations: s.subfolderConsultations,
+              folderProjects: s.folderProjects,
+              folderEncyclopedia: s.folderEncyclopedia,
+              folderJournal: s.folderJournal,
+              folderNotes: s.folderNotes,
+              folderBooks: s.folderBooks,
+              folderLearning: s.folderLearning,
+              subfolderLectures: s.subfolderLectures,
+              subfolderSeminars: s.subfolderSeminars,
+              subfolderTrainings: s.subfolderTrainings,
+              folderFiles: s.folderFiles,
+              templateClient: s.templateClient,
+              templateConsultation: s.templateConsultation,
+              templateDaily: s.templateDaily,
+            };
             const oldLang = s.language;
             s.language = next;
             setLanguage(next);
             Object.assign(s, languageFolderNames(next));
             void this.plugin.saveAll();
-            void this.plugin.renameLanguageFolders(oldLang);
+            void this.plugin.renameLanguageFolders(fromNames);
             this.plugin.refreshServiceFolders();
             this.display();
           }),
@@ -192,7 +216,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     // ---------- Папки ----------
-    containerEl.createEl('h2', { text: t('Папки') });
+    new Setting(containerEl).setName(t('Папки')).setHeading();
 
     // Четвёртый элемент — признак подпапки: строка сдвигается и
     // подчёркивается линией, чтобы было видно, к какой папке она относится.
@@ -206,6 +230,9 @@ export class PcrmSettingTab extends PluginSettingTab {
       ['folderNotes', 'Заметки', 'Свободные заметки'],
       ['folderBooks', 'Книги', 'Конспекты и выписки'],
       ['folderLearning', 'Обучение', 'Лекции, семинары и тренинги'],
+      ['subfolderLectures', 'Лекции', 'Подпапка папки «Обучение»', true],
+      ['subfolderSeminars', 'Семинары', 'Подпапка папки «Обучение»', true],
+      ['subfolderTrainings', 'Тренинги', 'Подпапка папки «Обучение»', true],
       ['folderFiles', '_ФАЙЛЫ', 'Служебная папка вложений'],
     ];
     for (const [key, label, desc, isSub] of folderFields) {
@@ -241,7 +268,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     // ---------- Шаблоны ----------
-    containerEl.createEl('h2', { text: t('Шаблоны') });
+    new Setting(containerEl).setName(t('Шаблоны')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Шаблон клиента'))
@@ -264,8 +291,8 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName(t('Шаблон дня'))
-      .setDesc(t('Путь к файлу шаблона заметки дня'))
+      .setName(t('Шаблон ежедневника'))
+      .setDesc(t('Путь к файлу шаблона ежедневника'))
       .addText((tx) =>
         tx.setValue(s.templateDaily).onChange((v) => {
           s.templateDaily = v;
@@ -283,7 +310,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     // ---------- Синхронизация ----------
-    containerEl.createEl('h2', { text: t('Синхронизация') });
+    new Setting(containerEl).setName(t('Синхронизация')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Синхронизация включена'))

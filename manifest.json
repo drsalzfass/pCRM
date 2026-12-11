@@ -1,9 +1,9 @@
 {
   "id": "pcrm",
   "name": "pCRM",
-  "version": "1.4.4",
+  "version": "1.5.1",
   "minAppVersion": "1.7.2",
-  "description": "CRM для частной психологической практики: клиенты, консультации, ежедневник, обучение, календарь и синхронизация.",
+  "description": "CRM для психотерапевта в Obsidian: клиенты, консультации, календарь, ежедневник и двусторонняя WebDAV-синхронизация",
   "author": "Alice AI & Dr. Salzfass",
   "isDesktopOnly": false
 }

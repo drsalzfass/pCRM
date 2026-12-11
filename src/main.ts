@@ -16,7 +16,6 @@ import {
   DEFAULT_SETTINGS,
   PcrmSettingTab,
   languageFolderNames,
-  SUBFOLDER_NAMES,
 } from './views/settings';
 import { SyncService, Stamp } from './sync';
 import { CLIENT_TEMPLATE, CONSULTATION_TEMPLATE, DAILY_TEMPLATE, yamlValue, applyPlaceholders, frontmatterValue, sectionText, ensureDailyCssClass } from './templates';
@@ -38,13 +37,15 @@ export default class PcrmPlugin extends Plugin {
   private lastMeaningfulLeaves = -1;
   private calendarRibbonEl: HTMLElement | null = null;
 
-  /** Имя подпапки: Клиенты и Консультации берутся из настроек,
-   *  Лекции, Семинары и Тренинги — из словаря по языку. */
+  /** Имя подпапки по текущим настройкам: Клиенты и Консультации —
+   *  внутри «Практики», Лекции, Семинары и Тренинги — внутри «Обучения». */
   private sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string {
     const s = this.settings;
     if (kind === 'clients') return s.subfolderClients;
     if (kind === 'consultations') return s.subfolderConsultations;
-    return SUBFOLDER_NAMES[this.settings.language][kind];
+    if (kind === 'lectures') return s.subfolderLectures;
+    if (kind === 'seminars') return s.subfolderSeminars;
+    return s.subfolderTrainings;
   }
 
   /** Служебные папки, скрываемые кнопкой-глазом: папка шаблонов и вложений. */
@@ -250,67 +251,129 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Переименование при смене языка ----------
 
-  /** Полный список переименований при смене языка: подпапки, верхние папки,
-   *  папка шаблонов и файлы шаблонов. Пары [старый путь, новый путь].
-   *  Подпапки идут первыми — их пути построены от ещё не переименованных
-   *  верхних папок старого языка. */
-  private languageRenamePairs(oldLang: 'ru' | 'en'): Array<[string, string]> {
-    const from = languageFolderNames(oldLang);
+  /** Полный список переименований при смене языка. Порядок важен:
+   *  1) верхние папки — пути подпапок строятся от уже переименованных
+   *  родителей, иначе родительская папка нового имени ещё не существует
+   *  и fileManager.renameFile откажет;
+   *  2) подпапки;
+   *  3) папка шаблонов;
+   *  4) файлы шаблонов — внутри уже существующей папки шаблонов.
+   *  fromNames — фактические имена папок до смены языка (из настроек). */
+  private languageRenamePairs(
+    fromNames: Pick<
+      PcrmSettings,
+      | 'folderPractice'
+      | 'subfolderClients'
+      | 'subfolderConsultations'
+      | 'folderProjects'
+      | 'folderEncyclopedia'
+      | 'folderJournal'
+      | 'folderNotes'
+      | 'folderBooks'
+      | 'folderLearning'
+      | 'subfolderLectures'
+      | 'subfolderSeminars'
+      | 'subfolderTrainings'
+      | 'folderFiles'
+      | 'templateClient'
+      | 'templateConsultation'
+      | 'templateDaily'
+    >,
+  ): Array<[string, string]> {
     const to = languageFolderNames(this.settings.language);
-    const sfOld = SUBFOLDER_NAMES[oldLang];
-    const sfNew = SUBFOLDER_NAMES[this.settings.language];
     const pairs: Array<[string, string]> = [];
     const push = (o: string, n: string): void => {
-      if (o && n && o !== n) pairs.push([o, n]);
+      if (o && n && o.toLowerCase() !== n.toLowerCase()) pairs.push([o, n]);
     };
+
+    // 1. верхние папки
+    push(fromNames.folderPractice, to.folderPractice);
+    push(fromNames.folderProjects, to.folderProjects);
+    push(fromNames.folderEncyclopedia, to.folderEncyclopedia);
+    push(fromNames.folderJournal, to.folderJournal);
+    push(fromNames.folderNotes, to.folderNotes);
+    push(fromNames.folderBooks, to.folderBooks);
+    push(fromNames.folderLearning, to.folderLearning);
+    push(fromNames.folderFiles, to.folderFiles);
+
+    // 2. подпапки — родители уже с новыми именами
     push(
-      `${from.folderPractice}/${from.subfolderClients}`,
+      `${to.folderPractice}/${fromNames.subfolderClients}`,
       `${to.folderPractice}/${to.subfolderClients}`,
     );
     push(
-      `${from.folderPractice}/${from.subfolderConsultations}`,
+      `${to.folderPractice}/${fromNames.subfolderConsultations}`,
       `${to.folderPractice}/${to.subfolderConsultations}`,
     );
-    push(`${from.folderLearning}/${sfOld.lectures}`, `${to.folderLearning}/${sfNew.lectures}`);
-    push(`${from.folderLearning}/${sfOld.seminars}`, `${to.folderLearning}/${sfNew.seminars}`);
-    push(`${from.folderLearning}/${sfOld.trainings}`, `${to.folderLearning}/${sfNew.trainings}`);
-    push(from.folderPractice, to.folderPractice);
-    push(from.folderProjects, to.folderProjects);
-    push(from.folderEncyclopedia, to.folderEncyclopedia);
-    push(from.folderJournal, to.folderJournal);
-    push(from.folderNotes, to.folderNotes);
-    push(from.folderBooks, to.folderBooks);
-    push(from.folderLearning, to.folderLearning);
-    push(from.folderFiles, to.folderFiles);
-    // файлы шаблонов внутри папки шаблонов
-    const oldTplDir = from.templateClient.split('/')[0] ?? '';
+    push(
+      `${to.folderLearning}/${fromNames.subfolderLectures}`,
+      `${to.folderLearning}/${to.subfolderLectures}`,
+    );
+    push(
+      `${to.folderLearning}/${fromNames.subfolderSeminars}`,
+      `${to.folderLearning}/${to.subfolderSeminars}`,
+    );
+    push(
+      `${to.folderLearning}/${fromNames.subfolderTrainings}`,
+      `${to.folderLearning}/${to.subfolderTrainings}`,
+    );
+
+    // 3. папка шаблонов
+    const oldTplDir = fromNames.templateClient.split('/')[0] ?? '';
     const newTplDir = to.templateClient.split('/')[0] ?? '';
+    push(oldTplDir, newTplDir);
+
+    // 4. файлы шаблонов — внутри уже переименованной папки
     for (const [o, n] of [
-      [from.templateClient, to.templateClient],
-      [from.templateConsultation, to.templateConsultation],
-      [from.templateDaily, to.templateDaily],
+      [fromNames.templateClient, to.templateClient],
+      [fromNames.templateConsultation, to.templateConsultation],
+      [fromNames.templateDaily, to.templateDaily],
     ] as Array<[string, string]>) {
       const ob = o.split('/').pop() ?? '';
       const nb = n.split('/').pop() ?? '';
-      if (ob !== nb) push(`${oldTplDir}/${ob}`, `${newTplDir}/${nb}`);
+      if (ob.toLowerCase() !== nb.toLowerCase()) push(`${newTplDir}/${ob}`, `${newTplDir}/${nb}`);
     }
-    push(oldTplDir, newTplDir);
     return pairs;
   }
 
   /** Переименовывает существующие папки и шаблоны со старого языка на новый.
    *  fileManager.renameFile обновляет ссылки в заметках. Папка переименовывается
    *  только если старая есть на диске, а новой ещё нет — конфликты не трогаем. */
-  async renameLanguageFolders(oldLang: 'ru' | 'en'): Promise<void> {
+  async renameLanguageFolders(
+    fromNames: Pick<
+      PcrmSettings,
+      | 'folderPractice'
+      | 'subfolderClients'
+      | 'subfolderConsultations'
+      | 'folderProjects'
+      | 'folderEncyclopedia'
+      | 'folderJournal'
+      | 'folderNotes'
+      | 'folderBooks'
+      | 'folderLearning'
+      | 'subfolderLectures'
+      | 'subfolderSeminars'
+      | 'subfolderTrainings'
+      | 'folderFiles'
+      | 'templateClient'
+      | 'templateConsultation'
+      | 'templateDaily'
+    >,
+  ): Promise<void> {
     let renamed = 0;
-    for (const [oldPath, newPath] of this.languageRenamePairs(oldLang)) {
-      if (oldPath.toLowerCase() === newPath.toLowerCase()) continue;
+    for (const [oldPath, newPath] of this.languageRenamePairs(fromNames)) {
       const existing = this.app.vault.getAbstractFileByPath(oldPath);
       if (!(existing instanceof TFolder) && !(existing instanceof TFile)) continue;
       if (this.app.vault.getAbstractFileByPath(newPath)) continue;
       try {
         await this.app.fileManager.renameFile(existing, newPath);
         renamed++;
+        // журнал штампов: путь сменился — переносим запись, чтобы файл
+        // не считался «новым» и не перезаливался на сервер заново
+        if (this.fileStamps[oldPath]) {
+          this.fileStamps[newPath] = this.fileStamps[oldPath];
+          delete this.fileStamps[oldPath];
+        }
       } catch (e) {
         console.error(`[pCRM] не удалось переименовать ${oldPath}:`, e);
       }
@@ -343,9 +406,9 @@ export default class PcrmPlugin extends Plugin {
     { get: (s) => s.folderNotes, cls: 'notes' },
     { get: (s) => s.folderBooks, cls: 'books' },
     { get: (s) => s.folderLearning, cls: 'learning' },
-    { get: () => this.sub('lectures'), cls: 'lectures', parent: (s) => s.folderLearning },
-    { get: () => this.sub('seminars'), cls: 'seminars', parent: (s) => s.folderLearning },
-    { get: () => this.sub('trainings'), cls: 'trainings', parent: (s) => s.folderLearning },
+    { get: (s) => s.subfolderLectures, cls: 'lectures', parent: (s) => s.folderLearning },
+    { get: (s) => s.subfolderSeminars, cls: 'seminars', parent: (s) => s.folderLearning },
+    { get: (s) => s.subfolderTrainings, cls: 'trainings', parent: (s) => s.folderLearning },
   ];
 
   /** Расставляет иконки рабочих папок в проводнике. */
@@ -735,7 +798,8 @@ export default class PcrmPlugin extends Plugin {
 
   // ---------- Шаблоны ----------
 
-  /** Перезаписывает шаблоны «Клиент», «Консультация» и «День» встроенными версиями. */
+  /** Перезаписывает шаблоны «Клиент», «Консультация» и «Ежедневник»
+   *  встроенными версиями. */
   async createTemplateFiles(): Promise<void> {
     const targets: Array<[string, string]> = [
       [this.settings.templateClient, CLIENT_TEMPLATE],
