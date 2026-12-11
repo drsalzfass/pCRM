@@ -275,6 +275,53 @@ const en: Record<string, string> = {
     'Deleting on one side removes it on the other; fresh edits are protected',
   'Похоже, это не WebDAV-адрес':
     'This does not look like a WebDAV address. For Nextcloud fill in the cloud address in the Nextcloud server address field; for Yandex Disk choose Yandex Disk as the service',
+  // ---------- Инфоблок календаря ----------
+  'Сегодня': 'Today',
+  'Консультаций нет': 'No consultations',
+  'Время консультации': 'Consultation time',
+  'Время не указано': 'Time not set',
+  'Незавершённые задачи': 'Open tasks',
+
+  // ---------- Подтверждение создания заметки ----------
+  'Заметка Ежедневника': 'Daily note',
+  'Создать заметку на %1?': 'Create a note for %1?',
+
+  // ---------- Формы и главная страница ----------
+  'В браке': 'Married',
+  'В терапии': 'In therapy',
+  'Время': 'Time',
+  'Выберите клиента': 'Choose a client',
+  'Дата': 'Date',
+  'Дата рождения': 'Date of birth',
+  'Длительность': 'Duration',
+  'Доброе утро': 'Good morning',
+  'Добрый день': 'Good afternoon',
+  'Добрый вечер': 'Good evening',
+  'Женский': 'Female',
+  'Запрос': 'Request',
+  'Имя': 'First name',
+  'Клиент': 'Client',
+  'Клиент не выбран': 'No client selected',
+  'Клиентов': 'Clients',
+  'Клиенты не найдены': 'No clients found',
+  'Консультаций за месяц': 'Consultations this month',
+  'Контактный телефон': 'Contact phone',
+  'Место рождения': 'Place of birth',
+  'Мужской': 'Male',
+  'Начните вводить имя клиента': 'Start typing a client name',
+  'Не в браке': 'Not married',
+  'Ожидаемый результат': 'Expected outcome',
+  'Отмена': 'Cancel',
+  'Отчество': 'Patronymic',
+  'Пол': 'Gender',
+  'Последняя синхронизация': 'Last sync',
+  'Семейное положение': 'Marital status',
+  'Список клиентов': 'Client list',
+  'Стоимость': 'Fee',
+  'Фамилия': 'Last name',
+  'Частная практика — всё в одном месте': 'Private practice — everything in one place',
+  'ещё не было': 'not yet',
+
 };
 
 export const DICT: Record<string, string> = en;

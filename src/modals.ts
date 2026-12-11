@@ -301,3 +301,34 @@ export class ClientPickerModal extends FuzzySuggestModal<TFile> {
 }
 
 // ---------- Главная страница ----------
+
+// ---------- Подтверждение ----------
+
+/** Простое окно подтверждения: вопрос и кнопки «Создать» / «Отмена». */
+export class ConfirmModal extends Modal {
+  constructor(
+    app: App,
+    private title: string,
+    private message: string,
+    private onConfirm: () => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.title);
+    this.contentEl.createDiv({ cls: 'pcrm-confirm-text', text: this.message });
+    new Setting(this.contentEl)
+      .addButton((b) =>
+        b.setButtonText(t('Создать')).setCta().onClick(() => {
+          this.close();
+          this.onConfirm();
+        }),
+      )
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

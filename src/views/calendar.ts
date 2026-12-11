@@ -6,6 +6,7 @@ import {
 } from 'obsidian';
 import { VIEW_TYPE_PCRM_CALENDAR } from '../constants';
 import { t } from '../i18n';
+import { ConfirmModal } from '../modals';
 import type PcrmPlugin from '../main';
 
 export interface CalendarItem {
@@ -15,16 +16,25 @@ export interface CalendarItem {
   client: string; // имя клиента или ''
 }
 
+/** Итог разбора задач заметки Ежедневника за день. */
+interface DailyTasks {
+  status: 'none' | 'open' | 'done';
+  open: string[]; // тексты незакрытых содержательных задач
+}
+
 export class CalendarView extends ItemView {
   private year: number;
   private month: number; // 0–11
-  /** Выбранный день (ГГГГ-ММ-ДД): его консультации показывает инфоблок. */
+  /** Выбранный день (ГГГГ-ММ-ДД): его данные показывает инфоблок. */
   private selected: string;
   /** Таймер отложенной перерисовки. Тип number | undefined — clearTimeout
    *  не принимает null (ошибка TS2769), поэтому вместо null используем undefined. */
   private renderTimer: number | undefined;
   /** Консультации текущего месяца — кэш последней полной отрисовки. */
   private lastByDay: Map<string, CalendarItem[]> = new Map();
+  /** Счётчик запросов инфоблока: пока один вызов читает файл, другой
+   *  может выбрать новый день — устаревший вызов ничего не дорисует. */
+  private infoSeq = 0;
 
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) {
     super(leaf);
@@ -92,23 +102,43 @@ export class CalendarView extends ItemView {
     }, 300);
   }
 
-  /** Статус дня по заметке Ежедневника: 'none' — заметки нет (поле пустое),
-   *  'open' — есть незакрытые задачи, 'done' — все задачи выполнены
-   *  (или задач в заметке нет вовсе). Статус читается из кэша метаданных
-   *  Obsidian — без обращения к диску. */
-  private dailyStatus(date: string): 'none' | 'open' | 'done' {
+  /** Разбор задач заметки Ежедневника за день по её тексту.
+   *  Строка «только чекбокс» (нет текста после маркера) задачей не считается:
+   *  пустые строки шаблона не должны выглядеть незакрытой работой.
+   *  'none' — заметки нет либо содержательных задач в ней нет,
+   *  'open' — есть незакрытые, 'done' — все содержательные закрыты. */
+  private async dailyTasks(date: string): Promise<DailyTasks> {
+    const file = this.dailyNoteFile(date);
+    if (!file) return { status: 'none', open: [] };
+    let text = '';
+    try {
+      text = await this.app.vault.cachedRead(file);
+    } catch {
+      return { status: 'none', open: [] };
+    }
+    const open: string[] = [];
+    let done = 0;
+    for (const raw of text.split('\n')) {
+      const m = raw.match(/^\s*[-*+]\s+\[([^\]]{1})\]\s?(.*)$/);
+      if (!m) continue;
+      const body = (m[2] ?? '').trim();
+      if (!body) continue; // строка «только чекбокс» — не задача
+      if (m[1] === 'x' || m[1] === 'X') done++;
+      else open.push(body);
+    }
+    if (open.length) return { status: 'open', open };
+    if (done) return { status: 'done', open: [] };
+    return { status: 'none', open: [] };
+  }
+
+  /** Файл заметки Ежедневника за дату или null, если заметки нет.
+   *  Читается из кэша метаданных — без обращения к диску. */
+  private dailyNoteFile(date: string): TFile | null {
     const year = date.slice(0, 4);
     const month = date.slice(5, 7);
     const path = `${this.plugin.settings.folderJournal}/${year}/${month}/${date}.md`;
-    const file = this.app.metadataCache.getFirstLinkpathDest(path, '');
-    if (!(file instanceof TFile)) return 'none';
-    const cache = this.app.metadataCache.getFileCache(file);
-    const items = cache?.listItems ?? [];
-    for (const li of items) {
-      if (li.task == null) continue;
-      if (li.task !== 'x' && li.task !== 'X') return 'open';
-    }
-    return 'done';
+    const f = this.app.metadataCache.getFirstLinkpathDest(path, '');
+    return f instanceof TFile ? f : null;
   }
 
   private shiftMonth(delta: number): void {
@@ -187,6 +217,13 @@ export class CalendarView extends ItemView {
     // данные сначала, DOM потом: параллельный запуск просто перезапишет вывод
     const byDay = await this.itemsByMonth();
     this.lastByDay = byDay;
+    // задачи всех дней месяца — до построения сетки
+    const first = moment({ year: this.year, month: this.month, day: 1 });
+    const tasksByDay = new Map<string, DailyTasks>();
+    for (let d = 1; d <= first.daysInMonth(); d++) {
+      const date = moment({ year: this.year, month: this.month, day: d }).format('YYYY-MM-DD');
+      tasksByDay.set(date, await this.dailyTasks(date));
+    }
     const root = this.contentEl;
     root.empty();
 
@@ -218,7 +255,6 @@ export class CalendarView extends ItemView {
       grid.createDiv({ cls: 'pcrm-cal-weekday', text: wd[d] });
     }
 
-    const first = moment({ year: this.year, month: this.month, day: 1 });
     const offset = (first.day() + 6) % 7; // отступ до 1-го числа (Пн — первый столбец)
     for (let i = 0; i < offset; i++) {
       grid.createDiv({ cls: 'pcrm-cal-day pcrm-cal-empty' });
@@ -246,24 +282,24 @@ export class CalendarView extends ItemView {
         attr: { 'data-date': date },
       });
       cell.createDiv({ cls: 'pcrm-cal-daynum', text: String(d) });
-      const st = this.dailyStatus(date);
-      if (st === 'open') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-alert', text: '!' });
-      if (st === 'done') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-done', text: '★' });
-      for (const item of byDay.get(date) ?? []) {
-        cell
-          .addEventListener('click', (e) => {
-            // stopImmediatePropagation: не пускаем событие к обработчикам
-            // той же ячейки (иначе рендер запускался бы дважды)
-            e.stopImmediatePropagation();
-            this.selectDate(date);
-            const leaf = this.app.workspace.getLeaf('tab');
-            if (leaf) void leaf.openFile(item.file);
-          });
-      }
-      // клик по дню — выбор дня и заметка Ежедневника (без полной перерисовки)
+      const tasks = tasksByDay.get(date) ?? { status: 'none' as const, open: [] };
+      if (tasks.status === 'open') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-alert', text: '!' });
+      if (tasks.status === 'done') cell.createDiv({ cls: 'pcrm-day-badge pcrm-day-done', text: '★' });
+      // клик по дню: заметки нет — предлагаем создать; заметка есть —
+      // ничего не делаем. Консультации из ячейки не открываются:
+      // они доступны в списке консультаций и в инфоблоке.
       cell.addEventListener('click', () => {
         this.selectDate(date);
-        void this.plugin.openDailyNote(date);
+        if (!this.dailyNoteFile(date)) {
+          new ConfirmModal(
+            this.app,
+            t('Заметка Ежедневника'),
+            t('Создать заметку на %1?').replace('%1', date),
+            () => {
+              void this.plugin.openDailyNote(date);
+            },
+          ).open();
+        }
       });
     }
 
@@ -274,7 +310,7 @@ export class CalendarView extends ItemView {
       grid.createDiv({ cls: 'pcrm-cal-day pcrm-cal-empty' });
     }
 
-    this.renderInfo();
+    void this.renderInfo();
   }
 
   /** Выбор дня без перерисовки панели: сдвигаем выделение ячейки
@@ -285,18 +321,22 @@ export class CalendarView extends ItemView {
     if (prev) prev.removeClass('pcrm-cal-selected');
     const cell = this.contentEl.querySelector(`.pcrm-cal-day[data-date="${date}"]`);
     if (cell) cell.addClass('pcrm-cal-selected');
-    this.renderInfo();
+    void this.renderInfo();
   }
 
-  /** Инфоблок: консультации выбранного дня. Пересобирается точечно. */
-  private renderInfo(): void {
+  /** Инфоблок: консультации и незавершённые задачи выбранного дня.
+   *  Асинхронный: задачи читаются из заметки дня; счётчик infoSeq
+   *  не даёт устаревшему вызову дорисовать чужой день. */
+  private async renderInfo(): Promise<void> {
+    const seq = ++this.infoSeq;
     const root = this.contentEl;
     for (const old of Array.from(root.querySelectorAll('.pcrm-cal-info'))) old.remove();
     const info = root.createDiv({ cls: 'pcrm-cal-info' });
     const today = moment().format('YYYY-MM-DD');
-    const items = this.lastByDay.get(this.selected) ?? [];
+    const date = this.selected;
+    const items = this.lastByDay.get(date) ?? [];
     const title = info.createDiv({ cls: 'pcrm-cal-info-title' });
-    title.setText(this.selected === today ? t('Сегодня') : this.selected);
+    title.setText(date === today ? t('Сегодня') : date);
     if (!items.length) {
       info.createDiv({ cls: 'pcrm-cal-info-empty', text: t('Консультаций нет') });
     } else {
@@ -314,6 +354,19 @@ export class CalendarView extends ItemView {
             if (leaf) void leaf.openFile(item.file);
           });
       }
+    }
+    // незавершённые задачи выбранного дня; клик по строке открывает заметку
+    const tasks = await this.dailyTasks(date);
+    if (seq !== this.infoSeq) return; // пока читали файл, выбрали другой день
+    if (!tasks.open.length) return;
+    info.createDiv({ cls: 'pcrm-cal-info-label', text: t('Незавершённые задачи') });
+    for (const task of tasks.open) {
+      const row = info.createDiv({ cls: 'pcrm-tasks-item' });
+      row.createSpan({ cls: 'pcrm-tasks-box' });
+      row.createSpan({ cls: 'pcrm-tasks-text', text: task });
+      row.addEventListener('click', () => {
+        void this.plugin.openDailyNote(date);
+      });
     }
   }
 }

@@ -553,6 +553,43 @@
   font-size: 12px;
 }
 
+/* Незавершённые задачи выбранного дня: клик по строке открывает заметку
+ * Ежедневника. Квадратик слева повторяет чекбокс из заметки. */
+
+.pcrm-tasks-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.pcrm-tasks-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-tasks-box {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 3px;
+  position: relative;
+  top: 1px;
+}
+
+.pcrm-tasks-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Подтверждение: вопрос и кнопки ---------- */
+
+.pcrm-confirm-text {
+  margin-bottom: 8px;
+}
+
 /* ---------- Служебные папки: кнопка в проводнике ---------- */
 /* Кнопка в шапке проводника скрывает и показывает _ШАБЛОНЫ и _ФАЙЛЫ. */
 
