@@ -28,6 +28,8 @@ export interface ConsultationFormData {
   время: string;
   длительность: string;
   стоимость: string;
+  тип: string;
+  формат: string;
   запрос: string;
   'ожидаемый результат': string;
 }
@@ -146,6 +148,8 @@ export class ConsultationFormModal extends Modal {
   private timeEl: HTMLInputElement | null = null;
   private durationEl: HTMLInputElement | null = null;
   private costEl: HTMLInputElement | null = null;
+  private typeEl: HTMLSelectElement | null = null;
+  private formatEl: HTMLSelectElement | null = null;
   private requestEl: HTMLTextAreaElement | null = null;
   private resultEl: HTMLTextAreaElement | null = null;
 
@@ -191,15 +195,45 @@ export class ConsultationFormModal extends Modal {
     this.suggestEl.hide();
     this.hintEl = clientField.createDiv({ cls: 'pcrm-client-hint', text: t('Клиент не выбран') });
 
-    // --- дата / время / длительность / стоимость — компактный ряд слева ---
-    const meta = form.createDiv({ cls: 'pcrm-meta-row' });
+    // --- дата и время — в одной строке ---
+    const meta = form.createDiv({ cls: 'pcrm-meta-row-pair' });
     this.dateEl = addTextField(meta, t('Дата'), '', 'date');
     this.timeEl = addTextField(meta, t('Время'), '', 'time');
-    this.durationEl = addTextField(meta, t('Длительность'), '50 мин');
-    this.costEl = addTextField(meta, t('Стоимость'), '');
     const now = moment();
     this.dateEl.value = now.format('YYYY-MM-DD');
     this.timeEl.value = now.format('HH:mm');
+
+    // --- тип оплаты и формат — в одной строке ---
+    const payRow = form.createDiv({ cls: 'pcrm-meta-row-pair' });
+    const typeOptions = [t('Платная'), t('Волонтёр'), t('Исследование')];
+    this.typeEl = addSelectField(payRow, t('Тип оплаты'), typeOptions);
+    if (this.typeEl) this.typeEl.value = typeOptions[0];
+    this.formatEl = addSelectField(payRow, t('Формат'), [t('Очно'), t('Онлайн')]);
+    if (this.formatEl) this.formatEl.value = t('Очно');
+
+    // --- длительность и стоимость: дефолты из настроек ---
+    const s = this.plugin.settings;
+    this.durationEl = addTextField(form, t('Длительность'), '');
+    this.durationEl.value = `${s.consultationDuration} ${t('мин')}`;
+    this.costEl = addTextField(form, t('Стоимость'), '');
+    this.costEl.value = String(s.consultationCost);
+    let lastCost = s.consultationCost;
+    if (this.typeEl) {
+      this.typeEl.addEventListener('change', () => {
+        if (!this.typeEl || !this.costEl) return;
+        const paid = this.typeEl.selectedIndex === 0;
+        if (paid) {
+          this.costEl.disabled = false;
+          this.costEl.removeClass('is-muted');
+          this.costEl.value = String(lastCost);
+        } else {
+          if (this.costEl.value.trim()) lastCost = Number(this.costEl.value) || lastCost;
+          this.costEl.value = '0';
+          this.costEl.disabled = true;
+          this.costEl.addClass('is-muted');
+        }
+      });
+    }
 
     this.requestEl = addTextArea(form, t('Запрос'), '');
     this.resultEl = addTextArea(form, t('Ожидаемый результат'), '');
@@ -256,6 +290,8 @@ export class ConsultationFormModal extends Modal {
       время: (this.timeEl?.value ?? '').trim(),
       длительность: (this.durationEl?.value ?? '').trim(),
       стоимость: (this.costEl?.value ?? '').trim(),
+      тип: this.typeEl ? (['платная', 'волонтёр', 'исследование'][this.typeEl.selectedIndex] ?? 'платная') : 'платная',
+      формат: this.formatEl ? (this.formatEl.selectedIndex === 1 ? 'онлайн' : 'очно') : 'очно',
       запрос: (this.requestEl?.value ?? '').trim(),
       'ожидаемый результат': (this.resultEl?.value ?? '').trim(),
     };

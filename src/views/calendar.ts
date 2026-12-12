@@ -358,8 +358,18 @@ export class CalendarView extends ItemView {
     // незавершённые задачи выбранного дня; клик по строке открывает заметку
     const tasks = await this.dailyTasks(date);
     if (seq !== this.infoSeq) return; // пока читали файл, выбрали другой день
-    if (!tasks.open.length) return;
-    info.createDiv({ cls: 'pcrm-cal-info-label', text: t('Незавершённые задачи') });
+    if (!tasks.open.length) {
+      // задач нет, но заметка существует — подпись-ссылка на запись дня;
+      // заметки нет — прежняя логика: ничего не показываем
+      if (!this.dailyNoteFile(date)) return;
+      info
+        .createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks pcrm-cal-info-none', text: t('Нет задач') })
+        .addEventListener('click', () => {
+          void this.plugin.openDailyNote(date);
+        });
+      return;
+    }
+    info.createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks', text: t('Незавершённые задачи') });
     for (const task of tasks.open) {
       const row = info.createDiv({ cls: 'pcrm-tasks-item' });
       row.createSpan({ cls: 'pcrm-tasks-box' });

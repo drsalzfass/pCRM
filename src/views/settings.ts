@@ -1,5 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../main';
+import { openSettingsSection, type SettingsSection } from './settings_window';
 import { t, setLanguage } from '../i18n';
 
 export interface PcrmSettings {
@@ -24,6 +25,9 @@ export interface PcrmSettings {
   templateClient: string;
   templateConsultation: string;
   templateDaily: string;
+
+  consultationCost: number;
+  consultationDuration: number;
 
   syncEnabled: boolean;
   syncProvider: 'nextcloud' | 'yadisk' | 'other';
@@ -63,13 +67,16 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   templateConsultation: '_ШАБЛОНЫ/Консультация.md',
   templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
 
+  consultationCost: 3000,
+  consultationDuration: 50,
+
   syncEnabled: false,
   syncProvider: 'nextcloud',
   syncServer: '',
   syncUrl: '',
   syncUser: '',
   syncPassword: '',
-  syncFolder: 'pCRM',
+  syncFolder: 'ObsidianVault',
   syncIntervalMinutes: 3,
   syncStartDelaySeconds: 10,
   syncTwoWayDelete: true,
@@ -141,6 +148,7 @@ export function languageFolderNames(
   };
 }
 
+
 export class PcrmSettingTab extends PluginSettingTab {
   plugin: PcrmPlugin;
 
@@ -152,10 +160,55 @@ export class PcrmSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+
+    const sections: SettingsSection[] = [
+      {
+        id: 'general',
+        title: t('Общие настройки'),
+        desc: t('Язык интерфейса и поведение плагина'),
+        render: (el, rerender) => this.renderGeneral(el, rerender),
+      },
+      {
+        id: 'consultations',
+        title: t('Настройка консультаций'),
+        desc: t('Базовая цена и время консультации'),
+        render: (el, rerender) => this.renderConsultations(el, rerender),
+      },
+      {
+        id: 'folders',
+        title: t('Настройка папок'),
+        desc: t('Пути к клиентским папкам и служебным разделам'),
+        render: (el, rerender) => this.renderFolders(el, rerender),
+      },
+      {
+        id: 'templates',
+        title: t('Настройка шаблонов'),
+        desc: t('Шаблоны клиента, консультации и ежедневника'),
+        render: (el, rerender) => this.renderTemplates(el, rerender),
+      },
+      {
+        id: 'sync',
+        title: t('Настройка синхронизации'),
+        desc: t('Подключение к серверу и параметры синхронизации'),
+        render: (el, rerender) => this.renderSync(el, rerender),
+      },
+    ];
+
+    for (const sec of sections) {
+      const item = containerEl.createEl('div', { cls: 'pcrm-settings-item' });
+      item.createEl('div', { cls: 'pcrm-settings-item-title', text: sec.title });
+      item.createEl('div', { cls: 'pcrm-settings-item-desc', text: sec.desc });
+      const btn = item.createEl('button', { cls: 'pcrm-settings-item-open', text: t('Открыть') });
+      btn.addEventListener('click', () => {
+        openSettingsSection(this.app, sec, () => this.display());
+      });
+    }
+  }
+
+  private renderGeneral(containerEl: HTMLElement, rerender: () => void): void {
     const s = this.plugin.settings;
 
     // ---------- Общие ----------
-    new Setting(containerEl).setName(t('Общие')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Язык интерфейса'))
@@ -194,7 +247,7 @@ export class PcrmSettingTab extends PluginSettingTab {
             void this.plugin.saveAll();
             void this.plugin.renameLanguageFolders(fromNames);
             this.plugin.refreshServiceFolders();
-            this.display();
+            this.display(); rerender();
           }),
       );
 
@@ -219,8 +272,58 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+  }
+
+  private renderConsultations(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+    void rerender;
+
+    // ---------- Консультации ----------
+
+    const costWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
+    const costValue = costWrap.createEl('span', {
+      cls: 'pcrm-slider-value',
+      text: `${String(s.consultationCost).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} \u20BD`,
+    });
+    new Setting(costWrap)
+      .setName(t('Базовая цена консультации'))
+      .setDesc(t('От 0 до 10 000 \u20BD с шагом 100 \u20BD'))
+      .addSlider((sl) =>
+        sl.setLimits(0, 10000, 100)
+          .setValue(s.consultationCost)
+          .setDynamicTooltip()
+          .onChange((v) => {
+            s.consultationCost = v;
+            costValue.setText(`${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} \u20BD`);
+            void this.plugin.saveAll();
+          }),
+      );
+
+    const durWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
+    const durValue = durWrap.createEl('span', {
+      cls: 'pcrm-slider-value',
+      text: `${s.consultationDuration} ${t('мин')}`,
+    });
+    new Setting(durWrap)
+      .setName(t('Время консультации'))
+      .setDesc(t('От 15 до 180 минут с шагом 5 минут'))
+      .addSlider((sl) =>
+        sl.setLimits(15, 180, 5)
+          .setValue(s.consultationDuration)
+          .setDynamicTooltip()
+          .onChange((v) => {
+            s.consultationDuration = v;
+            durValue.setText(`${v} ${t('мин')}`);
+            void this.plugin.saveAll();
+          }),
+      );
+
+  }
+
+  private renderFolders(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+
     // ---------- Папки ----------
-    new Setting(containerEl).setName(t('Папки')).setHeading();
 
     // Четвёртый элемент — признак подпапки: строка сдвигается и
     // подчёркивается линией, чтобы было видно, к какой папке она относится.
@@ -271,8 +374,12 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+  }
+
+  private renderTemplates(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+
     // ---------- Шаблоны ----------
-    new Setting(containerEl).setName(t('Шаблоны')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Шаблон клиента'))
@@ -313,8 +420,12 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+  }
+
+  private renderSync(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+
     // ---------- Синхронизация ----------
-    new Setting(containerEl).setName(t('Синхронизация')).setHeading();
 
     new Setting(containerEl)
       .setName(t('Синхронизация включена'))
@@ -339,7 +450,7 @@ export class PcrmSettingTab extends PluginSettingTab {
           .onChange((v) => {
             s.syncProvider = v === 'yadisk' || v === 'other' ? v : 'nextcloud';
             void this.plugin.saveAll();
-            this.display();
+            rerender();
           }),
       );
 
@@ -399,28 +510,42 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl)
+    const intervalWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
+    const intervalValue = intervalWrap.createEl('span', {
+      cls: 'pcrm-slider-value',
+      text: `${s.syncIntervalMinutes} ${t('мин')}`,
+    });
+    new Setting(intervalWrap)
       .setName(t('Интервал фоновой синхронизации, минут'))
-      .setDesc(t('От 1 до 5 минут; значения зажимаются в этот диапазон'))
-      .addText((tx) =>
-        tx.setValue(String(s.syncIntervalMinutes)).onChange((v) => {
-          const n = Math.min(Math.max(Math.round(Number(v) || 3), 1), 5);
-          s.syncIntervalMinutes = n;
-          tx.setValue(String(n));
-          void this.plugin.saveAll();
-        }),
+      .setDesc(t('От 1 до 5 минут'))
+      .addSlider((sl) =>
+        sl.setLimits(1, 5, 1)
+          .setValue(s.syncIntervalMinutes)
+          .setDynamicTooltip()
+          .onChange((v) => {
+            s.syncIntervalMinutes = v;
+            intervalValue.setText(`${v} ${t('мин')}`);
+            void this.plugin.saveAll();
+          }),
       );
 
-    new Setting(containerEl)
+    const delayWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
+    const delayValue = delayWrap.createEl('span', {
+      cls: 'pcrm-slider-value',
+      text: `${s.syncStartDelaySeconds} ${t('сек')}`,
+    });
+    new Setting(delayWrap)
       .setName(t('Задержка первого запуска, секунд'))
       .setDesc(t('От 3 до 60 секунд после старта Obsidian'))
-      .addText((tx) =>
-        tx.setValue(String(s.syncStartDelaySeconds)).onChange((v) => {
-          const n = Math.min(Math.max(Math.round(Number(v) || 10), 3), 60);
-          s.syncStartDelaySeconds = n;
-          tx.setValue(String(n));
-          void this.plugin.saveAll();
-        }),
+      .addSlider((sl) =>
+        sl.setLimits(3, 60, 1)
+          .setValue(s.syncStartDelaySeconds)
+          .setDynamicTooltip()
+          .onChange((v) => {
+            s.syncStartDelaySeconds = v;
+            delayValue.setText(`${v} ${t('сек')}`);
+            void this.plugin.saveAll();
+          }),
       );
 
     new Setting(containerEl)
@@ -480,4 +605,5 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
   }
+
 }
