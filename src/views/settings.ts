@@ -7,6 +7,10 @@ export interface PcrmSettings {
   language: 'ru' | 'en';
   showHomeOnStart: boolean;
   useCalendar: boolean;
+  showFolderIcons: boolean;
+  showFolderCounts: boolean;
+  showTags: boolean;
+  showPurchaseInfo: boolean;
 
   folderPractice: string;
   subfolderClients: string;
@@ -14,6 +18,7 @@ export interface PcrmSettings {
   folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
+  folderPurchases: string;
   folderNotes: string;
   folderBooks: string;
   folderLearning: string;
@@ -25,6 +30,7 @@ export interface PcrmSettings {
   templateClient: string;
   templateConsultation: string;
   templateDaily: string;
+  templatePurchases: string;
 
   consultationCost: number;
   consultationDuration: number;
@@ -48,6 +54,10 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   language: 'ru',
   showHomeOnStart: true,
   useCalendar: true,
+  showFolderIcons: true,
+  showFolderCounts: true,
+  showTags: true,
+  showPurchaseInfo: true,
 
   folderPractice: 'Практика',
   subfolderClients: 'Клиенты',
@@ -55,6 +65,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
+  folderPurchases: 'Покупки',
   folderNotes: 'Заметки',
   folderBooks: 'Книги',
   folderLearning: 'Обучение',
@@ -66,6 +77,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   templateClient: '_ШАБЛОНЫ/Клиент.md',
   templateConsultation: '_ШАБЛОНЫ/Консультация.md',
   templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
+  templatePurchases: '_ШАБЛОНЫ/Покупки.md',
 
   consultationCost: 3000,
   consultationDuration: 50,
@@ -79,7 +91,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   syncFolder: 'ObsidianVault',
   syncIntervalMinutes: 3,
   syncStartDelaySeconds: 10,
-  syncTwoWayDelete: true,
+  syncTwoWayDelete: false,
 
   hideServiceFolders: false,
   showServiceFolderButton: true,
@@ -97,6 +109,7 @@ export function languageFolderNames(
   | 'folderProjects'
   | 'folderEncyclopedia'
   | 'folderJournal'
+  | 'folderPurchases'
   | 'folderNotes'
   | 'folderBooks'
   | 'folderLearning'
@@ -107,6 +120,7 @@ export function languageFolderNames(
   | 'templateClient'
   | 'templateConsultation'
   | 'templateDaily'
+  | 'templatePurchases'
 > {
   if (lang === 'en') {
     return {
@@ -116,6 +130,7 @@ export function languageFolderNames(
       folderProjects: 'Projects',
       folderEncyclopedia: 'Encyclopedia',
       folderJournal: 'Journal',
+      folderPurchases: 'Purchases',
       folderNotes: 'Notes',
       folderBooks: 'Books',
       folderLearning: 'Learning',
@@ -126,6 +141,7 @@ export function languageFolderNames(
       templateClient: '_TEMPLATES/Client.md',
       templateConsultation: '_TEMPLATES/Consultation.md',
       templateDaily: '_TEMPLATES/Journal.md',
+      templatePurchases: '_TEMPLATES/Purchases.md',
     };
   }
   return {
@@ -135,6 +151,7 @@ export function languageFolderNames(
     folderProjects: 'Проекты',
     folderEncyclopedia: 'Энциклопедия',
     folderJournal: 'Ежедневник',
+    folderPurchases: 'Покупки',
     folderNotes: 'Заметки',
     folderBooks: 'Книги',
     folderLearning: 'Обучение',
@@ -145,6 +162,7 @@ export function languageFolderNames(
     templateClient: '_ШАБЛОНЫ/Клиент.md',
     templateConsultation: '_ШАБЛОНЫ/Консультация.md',
     templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
+    templatePurchases: '_ШАБЛОНЫ/Покупки.md',
   };
 }
 
@@ -167,6 +185,12 @@ export class PcrmSettingTab extends PluginSettingTab {
         title: t('Общие настройки'),
         desc: t('Язык интерфейса и поведение плагина'),
         render: (el, rerender) => this.renderGeneral(el, rerender),
+      },
+      {
+        id: 'calendar',
+        title: t('Календарь и проводник'),
+        desc: t('Отображение календаря, иконок папок, счётчиков и тегов'),
+        render: (el, rerender) => this.renderCalendar(el, rerender),
       },
       {
         id: 'consultations',
@@ -229,6 +253,7 @@ export class PcrmSettingTab extends PluginSettingTab {
               folderProjects: s.folderProjects,
               folderEncyclopedia: s.folderEncyclopedia,
               folderJournal: s.folderJournal,
+              folderPurchases: s.folderPurchases,
               folderNotes: s.folderNotes,
               folderBooks: s.folderBooks,
               folderLearning: s.folderLearning,
@@ -239,6 +264,7 @@ export class PcrmSettingTab extends PluginSettingTab {
               templateClient: s.templateClient,
               templateConsultation: s.templateConsultation,
               templateDaily: s.templateDaily,
+              templatePurchases: s.templatePurchases,
             };
             const oldLang = s.language;
             s.language = next;
@@ -261,8 +287,15 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+
+  }
+
+  private renderCalendar(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+    void rerender;
+
     new Setting(containerEl)
-      .setName(t('Календарь'))
+      .setName(t('Отображение календаря'))
       .setDesc(t('Показывать иконку календаря в ленте и открывать панель'))
       .addToggle((tg) =>
         tg.setValue(s.useCalendar).onChange((v) => {
@@ -272,6 +305,49 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+    new Setting(containerEl)
+      .setName(t('Отображать иконки'))
+      .setDesc(t('Показывать иконки служебных папок в проводнике'))
+      .addToggle((tg) =>
+        tg.setValue(s.showFolderIcons).onChange((v) => {
+          s.showFolderIcons = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshFolderIcons();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Отображать количество файлов'))
+      .setDesc(t('Показывать число файлов справа от имени каждой папки'))
+      .addToggle((tg) =>
+        tg.setValue(s.showFolderCounts).onChange((v) => {
+          s.showFolderCounts = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshFolderIcons();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Отображать теги'))
+      .setDesc(t('Показывать виртуальную папку тегов в проводнике'))
+      .addToggle((tg) =>
+        tg.setValue(s.showTags).onChange((v) => {
+          s.showTags = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshFolderIcons();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Показывать покупки в подписи календаря'))
+      .setDesc(t('Строка «Покупки: X из Y» в подписи выбранного дня'))
+      .addToggle((tg) =>
+        tg.setValue(s.showPurchaseInfo).onChange((v) => {
+          s.showPurchaseInfo = v;
+          void this.plugin.saveAll();
+          this.plugin.refreshCalendarUi();
+        }),
+      );
   }
 
   private renderConsultations(containerEl: HTMLElement, rerender: () => void): void {
@@ -334,6 +410,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       ['folderProjects', 'Проекты', 'Рабочие проекты'],
       ['folderEncyclopedia', 'Энциклопедия', 'Справочные заметки'],
       ['folderJournal', 'Ежедневник', 'Заметки дня по датам'],
+      ['folderPurchases', 'Покупки', 'Заметки покупок по датам'],
       ['folderNotes', 'Заметки', 'Свободные заметки'],
       ['folderBooks', 'Книги', 'Конспекты и выписки'],
       ['folderLearning', 'Обучение', 'Лекции, семинары и тренинги'],
@@ -407,6 +484,16 @@ export class PcrmSettingTab extends PluginSettingTab {
       .addText((tx) =>
         tx.setValue(s.templateDaily).onChange((v) => {
           s.templateDaily = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Шаблон покупок'))
+      .setDesc(t('Путь к файлу шаблона покупок'))
+      .addText((tx) =>
+        tx.setValue(s.templatePurchases).onChange((v) => {
+          s.templatePurchases = v;
           void this.plugin.saveAll();
         }),
       );

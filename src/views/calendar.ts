@@ -89,7 +89,7 @@ export class CalendarView extends ItemView {
    *  Ежедневника или консультации. Посторонние файлы игнорируются. */
   private scheduleRedraw(path: string): void {
     const s = this.plugin.settings;
-    const prefixes = [s.folderJournal, `${s.folderPractice}/${this.plugin.sub('consultations')}`].map(
+    const prefixes = [s.folderJournal, s.folderPurchases, `${s.folderPractice}/${this.plugin.sub('consultations')}`].map(
       (p) => (p.endsWith('/') ? p : p + '/'),
     );
     if (!prefixes.some((p) => path.startsWith(p))) return;
@@ -130,6 +130,66 @@ export class CalendarView extends ItemView {
     if (done) return { status: 'done', open: [] };
     return { status: 'none', open: [] };
   }
+
+  /** Файл заметки покупки за день (или null, если не создана). */
+  private purchaseNoteFile(date: string): any {
+    const folder = this.plugin.settings.folderPurchases || 'Покупки';
+    const path = `${folder}/${date.slice(0, 4)}/${date.slice(5, 7)}/${date}.md`;
+    const f = this.app.vault.getAbstractFileByPath(path);
+    return f && (f as any).path === path ? (f as any) : null;
+  }
+
+  /** Счёт покупок за день: каждая строка-чекбокс — слот,
+   *  закрытый чекбокс — отметка. Пустые строки шаблона считаются свободными
+   *  слотами: после создания заметки счётчик сразу «0 из 5». */
+  private async purchaseTasks(date: string): Promise<{ total: number; done: number }> {
+    const file = this.purchaseNoteFile(date);
+    if (!file) return { total: 0, done: 0 };
+    let text = '';
+    try {
+      text = await this.app.vault.cachedRead(file);
+    } catch {
+      return { total: 0, done: 0 };
+    }
+    let total = 0;
+    let done = 0;
+    for (const raw of text.split('\n')) {
+      const m = raw.match(/^\s*[-*+]\s+\[([^\]]{1})\]/);
+      if (!m) continue;
+      total++;
+      if (m[1] === 'x' || m[1] === 'X') done++;
+    }
+    return { total, done };
+  }
+
+  /** Строка покупок в подписи дня: всегда выводится при включённой настройке. */
+  private async renderPurchases(info: HTMLElement, date: string, seq: number): Promise<void> {
+    const s = this.plugin.settings;
+    if (!s.showPurchaseInfo) return;
+    const counts = await this.purchaseTasks(date);
+    if (seq !== this.infoSeq) return;
+    const label = counts.total
+      ? `${t('Покупки')}: ${counts.done} ${t('из')} ${counts.total}`
+      : t('Покупок нет');
+    info
+      .createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-purchases', text: label })
+      .addEventListener('click', () => {
+        if (counts.total) {
+          void this.plugin.openPurchaseNote(date);
+          return;
+        }
+        // покупок нет: сначала подтверждение, затем создание записи
+        new ConfirmModal(
+          this.app,
+          t('Покупки'),
+          t('Создать запись покупок на %1?').replace('%1', date),
+          () => {
+            void this.plugin.openPurchaseNote(date);
+          },
+        ).open();
+      });
+  }
+
 
   /** Файл заметки Ежедневника за дату или null, если заметки нет.
    *  Читается из кэша метаданных — без обращения к диску. */
@@ -361,22 +421,25 @@ export class CalendarView extends ItemView {
     if (!tasks.open.length) {
       // задач нет, но заметка существует — подпись-ссылка на запись дня;
       // заметки нет — прежняя логика: ничего не показываем
-      if (!this.dailyNoteFile(date)) return;
-      info
-        .createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks pcrm-cal-info-none', text: t('Нет задач') })
-        .addEventListener('click', () => {
+      if (this.dailyNoteFile(date)) {
+        info
+          .createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks pcrm-cal-info-none', text: t('Нет задач') })
+          .addEventListener('click', () => {
+            void this.plugin.openDailyNote(date);
+          });
+      }
+    } else {
+      info.createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks', text: t('Незавершённые задачи') });
+      for (const task of tasks.open) {
+        const row = info.createDiv({ cls: 'pcrm-tasks-item' });
+        row.createSpan({ cls: 'pcrm-tasks-box' });
+        row.createSpan({ cls: 'pcrm-tasks-text', text: task });
+        row.addEventListener('click', () => {
           void this.plugin.openDailyNote(date);
         });
-      return;
+      }
     }
-    info.createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-tasks', text: t('Незавершённые задачи') });
-    for (const task of tasks.open) {
-      const row = info.createDiv({ cls: 'pcrm-tasks-item' });
-      row.createSpan({ cls: 'pcrm-tasks-box' });
-      row.createSpan({ cls: 'pcrm-tasks-text', text: task });
-      row.addEventListener('click', () => {
-        void this.plugin.openDailyNote(date);
-      });
-    }
+    // покупки выбранного дня — строка выводится всегда при включённой настройке
+    void this.renderPurchases(info, date, seq);
   }
 }

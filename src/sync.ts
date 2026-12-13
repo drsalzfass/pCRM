@@ -27,6 +27,8 @@ interface SyncCounts {
 interface SyncResult {
   counts: SyncCounts;
   errors: string[];
+  /** Папки сервера, пропущенные из-за лимита обхода. */
+  skippedDirs: number;
 }
 
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
@@ -57,6 +59,8 @@ export class SyncService {
   private busy = false;
   private lastErrorNotice = '';
   private progressNotice: Notice | null = null;
+  /** Идёт фоновый (не ручной) обмен — уведомления ведём иначе. */
+  private bgActive = false;
   /** Кеш папок, созданных на сервере за текущий обмен. */
   private dirCache = new Set<string>();
 
@@ -162,6 +166,8 @@ export class SyncService {
       return;
     }
     this.busy = true;
+    const bg = !manual;
+    this.bgActive = bg;
     this.dirCache.clear();
     // события от наших же записей не должны порождать новый обмен
     this.plugin.markInternal(15000);
@@ -186,6 +192,19 @@ export class SyncService {
         new Notice(`${t('Синхронизация завершена с ошибками')}\n${shown}${tail}`);
       } else if (manual) {
         new Notice(total > 0 ? t('Синхронизация выполнена') : t('Нет изменений'));
+      } else if (total > 0) {
+        // фоновый обмен с изменениями: итог только по ненулевым счётчикам
+        new Notice(`${t('Фоновая синхронизация завершена')}:\n${this.bgSummary(counts)}`);
+      }
+      if (result.skippedDirs > 0) {
+        // лимит обхода — не ошибка обмена, но файлы выпали из сравнения:
+        // пользователь должен об этом знать
+        console.warn(`[pCRM] достигнут лимит обхода папок: пропущено ${result.skippedDirs}`);
+        new Notice(
+          t('Достигнут лимит обхода папок (%1): пропущено %2. Часть файлов не перенесена')
+            .replace('%1', String(MAX_DIRS))
+            .replace('%2', String(result.skippedDirs)),
+        );
       }
     } catch (e) {
       console.error('[pCRM] синхронизация не удалась:', e);
@@ -201,11 +220,27 @@ export class SyncService {
       }
     } finally {
       this.busy = false;
+      this.bgActive = false;
       if (this.progressNotice) {
         this.progressNotice.hide();
         this.progressNotice = null;
       }
     }
+  }
+
+  /** Краткая сводка фонового обмена: только ненулевые счётчики. */
+  private bgSummary(counts: {
+    uploaded: number;
+    downloaded: number;
+    deletedLocal: number;
+    deletedRemote: number;
+  }): string {
+    const parts: string[] = [];
+    if (counts.uploaded) parts.push(`${t('Выгружено')}: ${counts.uploaded}`);
+    if (counts.downloaded) parts.push(`${t('Скачано')}: ${counts.downloaded}`);
+    if (counts.deletedLocal) parts.push(`${t('Удалено локально')}: ${counts.deletedLocal}`);
+    if (counts.deletedRemote) parts.push(`${t('Удалено на сервере')}: ${counts.deletedRemote}`);
+    return parts.join(', ');
   }
 
   /** Односторонний обмен: сервер → хранилище. */
@@ -322,7 +357,7 @@ export class SyncService {
       }
     }
 
-    return { counts, errors };
+    return { counts, errors, skippedDirs: scan.skippedDirs };
   }
 
   // ---------- Действия с файлами ----------
@@ -407,9 +442,10 @@ export class SyncService {
   /** Рекурсивный обход папки синхронизации: очередь папок вместо глубокой
    *  рекурсии, защита от петель и лимит. Сбой на одной ветке не прерывает
    *  обход — ошибка попадает в итоговое уведомление. */
-  private async listRemote(): Promise<{ files: RemoteEntry[]; errors: string[] }> {
+  private async listRemote(): Promise<{ files: RemoteEntry[]; errors: string[]; skippedDirs: number }> {
     const files: RemoteEntry[] = [];
     const errors: string[] = [];
+    let skippedDirs = 0;
     const queue: string[] = [''];
     const visited = new Set<string>(['']);
     while (queue.length > 0) {
@@ -424,17 +460,24 @@ export class SyncService {
       }
       for (const e of entries) {
         if (e.dir) {
-          if (!visited.has(e.path) && visited.size < MAX_DIRS) {
-            visited.add(e.path);
-            queue.push(e.path);
+          if (!visited.has(e.path)) {
+            if (visited.size < MAX_DIRS) {
+              visited.add(e.path);
+              queue.push(e.path);
+            } else {
+              skippedDirs++;
+            }
           }
         } else {
           files.push(e);
         }
       }
     }
-    console.log(`[pCRM] обход сервера: папок ${visited.size}, файлов ${files.length}`);
-    return { files, errors };
+    console.log(
+      `[pCRM] обход сервера: папок ${visited.size}, файлов ${files.length}` +
+        (skippedDirs > 0 ? `, пропущено по лимиту ${skippedDirs}` : ''),
+    );
+    return { files, errors, skippedDirs };
   }
 
   /** PROPFIND Depth 1 по папке. 404 для корня означает «папки ещё нет» —
@@ -632,6 +675,11 @@ export class SyncService {
 
   /** Обновляет окно прогресса живым текстом, если оно создано. */
   private reportProgress(template: string, arg = ''): void {
+    if (this.bgActive && !this.progressNotice) {
+      // фоновый обмен: окно создаём лениво, при первом реальном изменении —
+      // пустой обмен проходит без уведомлений
+      this.progressNotice = new Notice(t('Фоновая синхронизация…'), 0);
+    }
     if (this.progressNotice) {
       this.progressNotice.setMessage(t(template).replace('%1', arg));
     }

@@ -562,6 +562,19 @@
   color: var(--text-normal);
 }
 
+/* Строка покупок: отделена от блока задач той же схемой —
+ * отступ сверху и тонкая линия; кликабельна. */
+.pcrm-cal-info-purchases {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.pcrm-cal-info-purchases:hover {
+  color: var(--text-normal);
+}
+
 /* Свойство cssclasses в заметках Ежедневника остаётся в файле,
  * но не отображается в панели свойств заметки. */
 .metadata-property[data-property-key="cssclasses"] {
@@ -750,4 +763,124 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
   .pcrm-section-body {
     padding: 10px 12px 14px;
   }
+}
+
+/* ===== Проводник: счётчик файлов и аккордеон ===== */
+
+/* Строка папки — flex: имя и плашка счётчика в один ряд, плашка прижата
+   к правому краю через margin-left: auto. Так счётчик виден и у свёрнутой,
+   и у развёрнутой папки в любой теме, независимо от длины имени; клики
+   проходят сквозь плашку на имя папки. */
+.workspace-leaf-content[data-type='file-explorer'] .nav-folder-title {
+  display: flex;
+  align-items: center;
+}
+
+.pcrm-folder-count {
+  margin-left: auto;
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Виртуальная папка «Теги» внизу проводника */
+.pcrm-tags {
+  margin-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 6px;
+}
+
+.pcrm-tags-title {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.pcrm-tags-title:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-tags-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcrm-tags-list {
+  padding: 2px 0 8px 14px;
+}
+
+.pcrm-tags-collapsed .pcrm-tags-list {
+  display: none;
+}
+
+.pcrm-tags-item {
+  display: flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.pcrm-tags-item:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.pcrm-tags-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Иконка бирки для папки «Теги» */
+.pcrm-folder-icon-tags::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.83z'/%3E%3Ccircle cx='7' cy='7' r='1'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.83z'/%3E%3Ccircle cx='7' cy='7' r='1'/%3E%3C/svg%3E");
+}
+
+/* Шеврон папки «Теги»: слева перед иконкой-биркой, поворот при сворачивании */
+.pcrm-tags-chevron {
+  flex: 0 0 auto;
+  margin-right: 2px;
+}
+
+.pcrm-tags-chevron::after {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-muted);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  transition: transform 150ms ease;
+}
+
+.pcrm-tags-collapsed .pcrm-tags-chevron::after {
+  transform: rotate(-90deg);
+}
+
+/* Покупки — корзина */
+
+.pcrm-folder-icon-purchases::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.6'/%3E%3Ccircle cx='17' cy='20' r='1.6'/%3E%3Cpath d='M3 4h2l2.5 11h9.8l2.2-8H6.1'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.6'/%3E%3Ccircle cx='17' cy='20' r='1.6'/%3E%3Cpath d='M3 4h2l2.5 11h9.8l2.2-8H6.1'/%3E%3C/svg%3E");
+}
+
+/* Стрелка свернуть/развернуть скрыта — только в проводнике, сворачивание
+   остаётся кликом по имени папки. */
+.workspace-leaf-content[data-type='file-explorer'] .nav-folder-collapse-indicator {
+  display: none;
 }
