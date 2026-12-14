@@ -17,10 +17,12 @@ export interface EncryptionSettings {
   epoch: number;
   /** Отложенная перезаливка: 'encrypt' — зашифровать всё, 'plain' — снять шифрование. */
   pending: '' | 'encrypt' | 'plain';
+  /** Запоминать выведенный ключ в профиле Obsidian (не спрашивать пароль повторно). */
+  rememberKey: boolean;
 }
 
 export function emptyEncryption(): EncryptionSettings {
-  return { enabled: false, iterations: 600000, vSalt: '', verifier: null, epoch: 0, pending: '' };
+  return { enabled: false, iterations: 600000, vSalt: '', verifier: null, epoch: 0, pending: '', rememberKey: true };
 }
 
 export interface PcrmSettings {
@@ -259,7 +261,8 @@ export class PcrmSettingTab extends PluginSettingTab {
   private renderGeneral(containerEl: HTMLElement, rerender: () => void): void {
     const s = this.plugin.settings;
 
-    // ---------- Общие ----------
+    // ---------- Язык ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Язык') });
 
     new Setting(containerEl)
       .setName(t('Язык интерфейса'))
@@ -344,6 +347,9 @@ export class PcrmSettingTab extends PluginSettingTab {
           });
       });
 
+    // ---------- Запуск ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Запуск') });
+
     new Setting(containerEl)
       .setName(t('Открывать главную страницу при запуске'))
       .setDesc(t('Главная страница открывается сразу после старта Obsidian'))
@@ -354,12 +360,14 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
-
   }
 
   private renderCalendar(containerEl: HTMLElement, rerender: () => void): void {
     const s = this.plugin.settings;
     void rerender;
+
+    // ---------- Календарь ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Календарь') });
 
     new Setting(containerEl)
       .setName(t('Отображение календаря'))
@@ -371,6 +379,9 @@ export class PcrmSettingTab extends PluginSettingTab {
           this.plugin.refreshCalendarUi();
         }),
       );
+
+    // ---------- Проводник ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Проводник') });
 
     new Setting(containerEl)
       .setName(t('Отображать иконки'))
@@ -421,7 +432,8 @@ export class PcrmSettingTab extends PluginSettingTab {
     const s = this.plugin.settings;
     void rerender;
 
-    // ---------- Консультации ----------
+    // ---------- Значения по умолчанию ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Значения по умолчанию') });
 
     new Setting(containerEl)
       .setName(t('Базовая цена консультации'))
@@ -451,16 +463,18 @@ export class PcrmSettingTab extends PluginSettingTab {
 
   private renderFolders(containerEl: HTMLElement, rerender: () => void): void {
     const s = this.plugin.settings;
+    void rerender;
 
-    // ---------- Папки ----------
+    // ---------- Имена папок (сворачиваемый блок) ----------
+    const folders = containerEl.createEl('details', { cls: 'pcrm-advanced' });
+    folders.createEl('summary', { text: t('Имена папок') });
+    const foldersBody = folders.createEl('div');
 
-    containerEl.createEl('div', {
+    foldersBody.createEl('div', {
       cls: 'pcrm-settings-note',
       text: t('Имена используются при создании структуры (кнопка «Создать структуру» ниже). Существующие папки на диске не переименовываются'),
     });
 
-    // Четвёртый элемент — признак подпапки: строка сдвигается и
-    // подчёркивается линией, чтобы было видно, к какой папке она относится.
     const folderFields: Array<[keyof PcrmSettings, string, string, boolean?]> = [
       ['folderPractice', 'Практика', 'Основная папка клиентов и консультаций'],
       ['subfolderClients', 'Клиенты', 'Подпапка папки «Практика»', true],
@@ -478,7 +492,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       ['folderFiles', '_ФАЙЛЫ', 'Служебная папка вложений'],
     ];
     for (const [key, label, desc, isSub] of folderFields) {
-      const setting = new Setting(containerEl).setName(t(label)).setDesc(t(desc));
+      const setting = new Setting(foldersBody).setName(t(label)).setDesc(t(desc));
       if (isSub) setting.setClass('pcrm-sub-setting');
       setting.addText((tx) => {
         tx.setValue(String(s[key])).onChange((v) => {
@@ -489,7 +503,12 @@ export class PcrmSettingTab extends PluginSettingTab {
       });
     }
 
-    new Setting(containerEl)
+    // ---------- Действия (сворачиваемый блок) ----------
+    const actions = containerEl.createEl('details', { cls: 'pcrm-advanced' });
+    actions.createEl('summary', { text: t('Действия') });
+    const actionsBody = actions.createEl('div');
+
+    new Setting(actionsBody)
       .setName(t('Создать структуру'))
       .setDesc(t('Создаёт все папки и файлы шаблонов по текущим настройкам'))
       .addButton((btn) =>
@@ -498,7 +517,12 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl)
+    // ---------- Проводник (сворачиваемый блок) ----------
+    const explorer = containerEl.createEl('details', { cls: 'pcrm-advanced' });
+    explorer.createEl('summary', { text: t('Проводник') });
+    const explorerBody = explorer.createEl('div');
+
+    new Setting(explorerBody)
       .setName(t('Иконка скрытия служебных папок в проводнике'))
       .setDesc(t('Показывает иконку-кнопку в верхней панели файлового менеджера'))
       .addToggle((tg) =>
@@ -513,8 +537,10 @@ export class PcrmSettingTab extends PluginSettingTab {
 
   private renderTemplates(containerEl: HTMLElement, rerender: () => void): void {
     const s = this.plugin.settings;
+    void rerender;
 
-    // ---------- Шаблоны ----------
+    // ---------- Пути к шаблонам ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Пути к шаблонам') });
 
     new Setting(containerEl)
       .setName(t('Шаблон клиента'))
@@ -555,6 +581,9 @@ export class PcrmSettingTab extends PluginSettingTab {
           void this.plugin.saveAll();
         }),
       );
+
+    // ---------- Действия ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Действия') });
 
     new Setting(containerEl)
       .setName(t('Перезаписать шаблоны встроенными'))
@@ -810,6 +839,35 @@ export class PcrmSettingTab extends PluginSettingTab {
       );
 
     if (s.encryption.enabled) {
+      new Setting(containerEl)
+        .setName(t('Не запрашивать пароль повторно'))
+        .setDesc(t('Выведенный ключ шифрования сохраняется в профиле Obsidian этого устройства: пароль спрашивается один раз. Сам пароль нигде не хранится'))
+        .addToggle((tg) =>
+          tg.setValue(s.encryption.rememberKey).onChange((v) => {
+            s.encryption.rememberKey = v;
+            if (!v) this.plugin.crypto.forgetStoredKeys();
+            void this.plugin.saveAll();
+          }),
+        );
+
+      new Setting(containerEl)
+        .setName(t('Забыть ключ на этом устройстве'))
+        .setDesc(t('Удаляет сохранённый ключ из профиля: следующий обмен запросит пароль заново'))
+        .addButton((btn) =>
+          btn.setButtonText(t('Забыть')).onClick(() => {
+            new ConfirmModal(
+              this.app,
+              t('Забыть сохранённый ключ?'),
+              t('Следующий обмен запросит пароль шифрования заново'),
+              () => {
+                this.plugin.crypto.forgetStoredKeys();
+                new Notice(t('Ключ удалён из профиля этого устройства'));
+              },
+              t('Забыть'),
+            ).open();
+          }),
+        );
+
       new Setting(containerEl)
         .setName(t('Сменить пароль шифрования'))
         .setDesc(t('Файлы на сервере будут перезалиты новым паролем при следующем обмене; на других устройствах введите новый пароль'))

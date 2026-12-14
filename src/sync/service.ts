@@ -212,7 +212,7 @@ export class SyncService {
     this.plugin.markInternal(15000);
     if (manual) this.progressNotice = new Notice(t('Синхронизирую…'), 0);
     try {
-      if (this.plugin.settings.encryption?.enabled && this.plugin.crypto.needsPassword()) {
+      if (this.plugin.settings.encryption?.enabled && (await this.plugin.crypto.needsPassword())) {
         const unlocked = await this.plugin.crypto.ensureKeyForSync();
         if (!unlocked) {
           new Notice(t('Синхронизация отменена: не введён пароль шифрования'));

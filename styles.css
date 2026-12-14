@@ -469,7 +469,7 @@
 
 /* Широкие поля формы (текстовые области и поле клиента) — на всю ширину */
 .pcrm-form .pcrm-field-wide { width: 100%; }
-.pcrm-form .pcrm-field-wide .pcrm-textarea { min-height: 110px; }
+.pcrm-form .pcrm-field-wide .pcrm-textarea { min-height: 72px; }
 
 /* ---------- Ежедневник: список задач ---------- */
 /* В режиме чтения задачи — это <li class="task-list-item"> внутри <ul>,
@@ -656,11 +656,22 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
   display: none;
 }
 
-/* Подпапки в настройках: отступ и линия, показывающие принадлежность к папке выше */
-.pcrm-sub-setting {
-  margin-left: 28px;
-  border-left: 2px solid var(--background-modifier-border);
-  padding-left: 8px;
+/* Подпапки в настройках: стрелка-табуляция, ужатый интервал, без рамки */
+.setting-item.pcrm-sub-setting {
+  padding-left: 18px;
+  margin-top: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  background: transparent;
+  border: none;
+}
+.setting-item.pcrm-sub-setting::before {
+  content: '\21B3';
+  margin-right: 6px;
+  opacity: 0.55;
+}
+.setting-item.pcrm-sub-setting .setting-item-name {
+  padding-left: 0;
 }
 /* ---------- Настройки: разделы в отдельных окнах ---------- */
 
@@ -919,4 +930,49 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
 
 .pcrm-advanced[open] > summary {
   margin-bottom: 0.5em;
+}
+
+/* ---------- Новая консультация: обе кнопки клиента всегда видны ---------- */
+
+.pcrm-client-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0.5em 0 0.25em;
+}
+
+.pcrm-client-sep {
+  border-top: 1px dashed var(--background-modifier-border);
+  margin: 0.5em 0;
+}
+
+.pcrm-noclient {
+  margin-bottom: 0.35em;
+}
+
+.pcrm-noclient-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0.4em;
+}
+
+.pcrm-noclient-fields .pcrm-input {
+  flex: 1 1 180px;
+}
+
+.pcrm-link-btn {
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  cursor: pointer;
+  padding: 2px 0;
+  font-size: var(--font-ui-small);
+  text-align: left;
+}
+
+.pcrm-link-btn:hover {
+  text-decoration: underline;
 }

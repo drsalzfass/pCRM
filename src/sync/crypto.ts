@@ -13,6 +13,10 @@ export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 /** Минимальный размер конверта без полезной нагрузки — для отсечки по размеру. */
 const MIN_HEADER_LEN = MAGIC.length + 6 + 24;
 const VERIFIER_TEXT = 'pcrm-verify-v1';
+/** Запись выведенных ключей в профиле Obsidian (localStorage). Хранится уже
+ *  выведенный ключ AES — сам пароль нигде не сохраняется. Профиль Obsidian не
+ *  синхронизируется и в хранилище заметок не попадает. */
+const KEY_STORE = 'pcrm-enc-keys-v1';
 
 function b64encode(u8: Uint8Array): string {
   let s = '';
@@ -78,16 +82,40 @@ function envelopeBytes(e: EncryptionSettings, iv: Uint8Array, ct: ArrayBuffer): 
   return new TextEncoder().encode(header + b64encode(ivPayload(iv, ct))).buffer as ArrayBuffer;
 }
 
+function readKeyStore(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(KEY_STORE);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, string>;
+  } catch {
+    // повреждённая запись — начинаем с пустого хранилища
+  }
+  return {};
+}
+
+function writeKeyStore(map: Record<string, string>): void {
+  try {
+    if (Object.keys(map).length === 0) window.localStorage.removeItem(KEY_STORE);
+    else window.localStorage.setItem(KEY_STORE, JSON.stringify(map));
+  } catch {
+    // приватный режим или недоступный localStorage — просто не сохраняем
+  }
+}
+
 /** Шифрование на границе синхронизации. Локальные файлы остаются открытыми —
  *  шифруется только то, что уходит на сервер и приходит с него. Ключ выводится
- *  из пароля (PBKDF2-SHA256) и не хранится; конверт самодостаточен: любое
- *  устройство с паролем выводит ключ прямо из его соли. */
+ *  из пароля (PBKDF2-SHA256); конверт самодостаточен: любое устройство с
+ *  паролем выводит ключ прямо из его соли. По желанию выведенный ключ
+ *  запоминается в профиле Obsidian, чтобы не спрашивать пароль повторно. */
 export class CryptoService {
   private plugin: PcrmPlugin;
   /** Выведенные ключи по соли конверта (у каждого поколения своя соль). */
   private keys = new Map<string, CryptoKey>();
   /** Пароль текущей сессии — только в памяти, нужен для конвертов других устройств. */
   private sessionPassword: string | null = null;
+  /** Общий запрос пароля: несколько файлов ждут один модал, а не двадцать. */
+  private pwPrompt: Promise<boolean> | null = null;
 
   constructor(plugin: PcrmPlugin) {
     this.plugin = plugin;
@@ -98,15 +126,26 @@ export class CryptoService {
     return e && e.enabled ? e : null;
   }
 
-  /** Нужен ли ввод пароля перед обменом (ключ ещё не выведен). */
-  needsPassword(): boolean {
-    return !this.hasKey();
+  /** Запоминание ключа включено? По умолчанию — да (не спрашивать повторно). */
+  private persistEnabled(): boolean {
+    const e = this.plugin.settings.encryption;
+    return !e || e.rememberKey !== false;
+  }
+
+  /** Нужен ли ввод пароля перед обменом: ключа нет ни в памяти, ни в профиле. */
+  async needsPassword(): Promise<boolean> {
+    const e = this.enc();
+    if (!e) return false;
+    if (this.keys.has(e.vSalt)) return false;
+    return !(await this.restoreStoredKey(e.vSalt));
   }
 
   /** Ключ локального поколения уже выведен? */
   hasKey(): boolean {
     const e = this.enc();
-    return e !== null && this.keys.has(e.vSalt);
+    if (!e) return false;
+    if (this.keys.has(e.vSalt)) return true;
+    return this.persistEnabled() && Boolean(readKeyStore()[e.vSalt]);
   }
 
   /** Ключ ещё не подтверждён верификатором (первая привязка устройства). */
@@ -115,9 +154,20 @@ export class CryptoService {
     return e !== null && !e.verifier;
   }
 
+  /** Чистит только память: ключи сессии и пароль. */
   forgetKeys(): void {
     this.keys.clear();
     this.sessionPassword = null;
+  }
+
+  /** Удаляет сохранённые ключи из профиля и памяти: следующий обмен запросит пароль. */
+  forgetStoredKeys(): void {
+    try {
+      window.localStorage.removeItem(KEY_STORE);
+    } catch {
+      // нет доступа к профилю — чистим хотя бы память
+    }
+    this.forgetKeys();
   }
 
   /** Минимальный размер конверта для открытого текста такой длины. */
@@ -140,20 +190,77 @@ export class CryptoService {
       { name: 'PBKDF2', salt: b64decode(salt) as BufferSource, iterations, hash: 'SHA-256' },
       material,
       { name: 'AES-GCM', length: 256 },
-      false,
+      true, // экспортируемый: сохраняем выведенный ключ в профиле, если включено запоминание
       ['encrypt', 'decrypt'],
     );
+  }
+
+  private cacheKey(salt: string, key: CryptoKey): void {
+    if (this.keys.size > 8) this.keys.clear();
+    this.keys.set(salt, key);
+  }
+
+  private dropStoredKey(salt: string): void {
+    const map = readKeyStore();
+    if (salt in map) {
+      delete map[salt];
+      writeKeyStore(map);
+    }
+  }
+
+  /** Поднимает выведенный ключ из профиля. Собственный ключ подтверждается
+   *  верификатором: устаревший (пароль сменили на другом устройстве) отбрасывается. */
+  private async restoreStoredKey(salt: string): Promise<boolean> {
+    if (!this.persistEnabled()) return false;
+    const b64 = readKeyStore()[salt];
+    if (!b64) return false;
+    try {
+      const key = await crypto.subtle.importKey('raw', b64decode(b64) as BufferSource, 'AES-GCM', false, [
+        'encrypt',
+        'decrypt',
+      ]);
+      const e = this.plugin.settings.encryption;
+      if (e && salt === e.vSalt && e.verifier) {
+        const ok = await this.verifyWith(e, key);
+        if (!ok) {
+          this.dropStoredKey(salt);
+          return false;
+        }
+      }
+      this.cacheKey(salt, key);
+      return true;
+    } catch {
+      this.dropStoredKey(salt);
+      return false;
+    }
+  }
+
+  /** Сохраняет выведенный (и подтверждённый) ключ в профиле. */
+  private async rememberKey(salt: string): Promise<void> {
+    if (!this.persistEnabled()) return;
+    const key = this.keys.get(salt);
+    if (!key) return;
+    try {
+      const raw = await crypto.subtle.exportKey('raw', key);
+      const b64 = b64encode(new Uint8Array(raw));
+      const map = readKeyStore();
+      if (map[salt] === b64) return;
+      map[salt] = b64;
+      writeKeyStore(map);
+    } catch {
+      // ключ не экспортируется — не сохраняем
+    }
   }
 
   private async keyFor(salt: string, iterations: number): Promise<CryptoKey> {
     const cached = this.keys.get(salt);
     if (cached) return cached;
+    if (await this.restoreStoredKey(salt)) return this.keys.get(salt) as CryptoKey;
     if (this.sessionPassword === null) {
       throw new Error(t('Нет пароля шифрования: повторите обмен'));
     }
     const key = await this.deriveKey(salt, iterations, this.sessionPassword);
-    if (this.keys.size > 8) this.keys.clear();
-    this.keys.set(salt, key);
+    this.cacheKey(salt, key);
     return key;
   }
 
@@ -163,21 +270,44 @@ export class CryptoService {
     });
   }
 
+  /** Один общий запрос пароля: параллельные файлы ждут один и тот же модал. */
+  private ensurePasswordOnce(): Promise<boolean> {
+    if (!this.pwPrompt) {
+      const p = (async (): Promise<boolean> => {
+        const pw = await this.askPassword();
+        if (pw === null) return false;
+        this.sessionPassword = pw;
+        return true;
+      })();
+      this.pwPrompt = p;
+      void p.finally(() => {
+        this.pwPrompt = null;
+      });
+    }
+    return this.pwPrompt;
+  }
+
   /** Просит пароль перед обменом. false — отменили или пароль не подошёл. */
   async ensureKeyForSync(): Promise<boolean> {
     const e = this.enc();
     if (!e) return true;
+    if (await this.restoreStoredKey(e.vSalt)) return true;
     if (this.keys.has(e.vSalt)) return true;
     if (e.verifier) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const pw = await this.askPassword();
         if (pw === null) return false;
         this.sessionPassword = pw;
-        if (await this.verifierMatches(e)) return true;
+        if (await this.verifierMatches(e)) {
+          await this.rememberKey(e.vSalt);
+          return true;
+        }
         new Notice(t('Неверный пароль шифрования'));
         this.sessionPassword = null;
         this.keys.delete(e.vSalt);
       }
+      // два неудачных ввода — сохранённый ключ больше не считается доверенным
+      this.forgetStoredKeys();
       new Notice(
         t('Пароль не подошёл. Если пароль меняли на другом устройстве — задайте его в настройках шифрования'),
       );
@@ -189,11 +319,10 @@ export class CryptoService {
     return true; // подтверждение — расшифровкой файла с сервера (validateKey)
   }
 
-  private async verifierMatches(e: EncryptionSettings): Promise<boolean> {
+  private async verifyWith(e: EncryptionSettings, key: CryptoKey): Promise<boolean> {
     if (!e.verifier) return false;
     try {
       const u8 = b64decode(e.verifier);
-      const key = await this.keyFor(e.vSalt, e.iterations);
       const plain = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: u8.subarray(0, IV_LEN) as BufferSource },
         key,
@@ -203,6 +332,11 @@ export class CryptoService {
     } catch {
       return false;
     }
+  }
+
+  private async verifierMatches(e: EncryptionSettings): Promise<boolean> {
+    const key = await this.keyFor(e.vSalt, e.iterations);
+    return this.verifyWith(e, key);
   }
 
   private async persistVerifier(): Promise<void> {
@@ -247,6 +381,7 @@ export class CryptoService {
   async validateKey(data: ArrayBuffer): Promise<boolean> {
     if (!isEncryptedEnvelope(data)) {
       await this.persistVerifier();
+      await this.rememberOwnKey();
       return true;
     }
     try {
@@ -255,7 +390,17 @@ export class CryptoService {
       return false;
     }
     await this.persistVerifier();
+    await this.rememberOwnKey();
     return true;
+  }
+
+  private ownSalt(): string {
+    const e = this.enc();
+    return e ? e.vSalt : '';
+  }
+
+  private async rememberOwnKey(): Promise<void> {
+    await this.rememberKey(this.ownSalt());
   }
 
   private async encryptBytes(data: Uint8Array, e: EncryptionSettings): Promise<ArrayBuffer> {
@@ -271,13 +416,28 @@ export class CryptoService {
 
   private async decryptEnvelope(u8: Uint8Array): Promise<ArrayBuffer> {
     const env = parseEnvelope(u8);
-    const key = await this.keyFor(env.salt, env.iterations);
+    if (!this.keys.has(env.salt)) await this.restoreStoredKey(env.salt);
+    let key = this.keys.get(env.salt) ?? null;
+    if (!key && this.sessionPassword !== null) {
+      key = await this.deriveKey(env.salt, env.iterations, this.sessionPassword);
+      this.cacheKey(env.salt, key);
+    }
+    if (!key) {
+      // конверт другого поколения (или пароль ещё не введён): один запрос на все файлы
+      if (!(await this.ensurePasswordOnce())) {
+        throw new Error(t('Нет пароля шифрования: повторите обмен'));
+      }
+      key = await this.deriveKey(env.salt, env.iterations, this.sessionPassword as string);
+      this.cacheKey(env.salt, key);
+    }
     try {
-      return await crypto.subtle.decrypt(
+      const plain = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: env.payload.subarray(0, IV_LEN) as BufferSource },
         key,
         env.payload.subarray(IV_LEN) as BufferSource,
       );
+      await this.rememberKey(env.salt);
+      return plain;
     } catch {
       throw new Error(t('Не удалось расшифровать: неверный пароль шифрования'));
     }
@@ -298,6 +458,7 @@ export class CryptoService {
     await this.keyFor(e.vSalt, e.iterations);
     await this.persistVerifier();
     e.pending = 'encrypt';
+    await this.rememberKey(e.vSalt);
     await this.plugin.saveAll();
   }
 
@@ -308,9 +469,16 @@ export class CryptoService {
     e.epoch = (e.epoch || 0) + 1;
     this.sessionPassword = password;
     this.keys.clear();
+    // старые сохранённые ключи больше не подходят — очищаем профиль целиком
+    try {
+      window.localStorage.removeItem(KEY_STORE);
+    } catch {
+      // нет доступа — не критично
+    }
     await this.keyFor(e.vSalt, e.iterations);
     await this.persistVerifier();
     e.pending = 'encrypt';
+    await this.rememberKey(e.vSalt);
     await this.plugin.saveAll();
   }
 
@@ -321,7 +489,7 @@ export class CryptoService {
     e.enabled = false;
     e.verifier = null;
     e.pending = 'plain';
-    this.forgetKeys();
+    this.forgetStoredKeys();
     await this.plugin.saveAll();
   }
 }

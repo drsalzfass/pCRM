@@ -251,6 +251,11 @@ export class CalendarView extends ItemView {
           text.match(/^клиент:\s*\[\[([^\]]+)\]\]/im) ??
           text.match(/^клиент:\s*"?([^"\n[]+?)"?\s*$/im);
         if (cm) client = (cm[1] ?? '').trim();
+        if (!client) {
+          // запись без клиента: имя из поля «имя»
+          const nm = text.match(/^имя:\s*"?([^"\n]+?)"?\s*$/im);
+          if (nm) client = (nm[1] ?? '').trim();
+        }
       } catch (e) {
         console.warn('[pCRM] консультация не прочитана:', file.path, e);
         continue;

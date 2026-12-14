@@ -17,6 +17,8 @@ import type { PcrmSettings } from './views/settings';
 export interface ConsultationPluginApi {
   settings: PcrmSettings;
   readPreviousConsultation(client: TFile): Promise<{ request: string; result: string }>;
+  /** Быстрое создание клиента из формы консультации. */
+  createClientQuick(name: string, phone: string): Promise<TFile | null>;
 }
 
 export interface ClientFormData {
@@ -40,6 +42,8 @@ export interface ConsultationFormData {
   формат: string;
   запрос: string;
   'ожидаемый результат': string;
+  /** Имя, когда клиент ещё не заведён. */
+  имя: string;
 }
 
 /** Экранирует значение для однострочного поля YAML (многострочный текст — в одну строку). */
@@ -58,7 +62,7 @@ export function addTextArea(form: HTMLElement, label: string, placeholder: strin
   const field = form.createDiv({ cls: 'pcrm-field pcrm-field-wide' });
   field.createEl('label', { cls: 'pcrm-field-label', text: label });
   const area = field.createEl('textarea', { cls: 'pcrm-input pcrm-textarea' });
-  area.rows = 3;
+  area.rows = 2;
   if (placeholder) area.placeholder = placeholder;
   return area;
 }
@@ -104,7 +108,15 @@ export class ClientFormModal extends Modal {
     this.birthEl = addTextField(form, t('Дата рождения'), '', 'date');
     this.birthPlaceEl = addTextField(form, t('Место рождения'), '');
     this.genderEl = addSelectField(form, t('Пол'), ['', t('Мужской'), t('Женский')]);
-    this.familyEl = addSelectField(form, t('Семейное положение'), ['', t('Не в браке'), t('В браке')]);
+    this.familyEl = addSelectField(form, t('Семейное положение'), [
+      '',
+      t('Не женат / не замужем'),
+      t('Женат / замужем'),
+      t('В отношениях'),
+      t('Гражданский брак'),
+      t('В разводе'),
+      t('Вдовец / вдова'),
+    ]);
     this.phoneEl = addTextField(form, t('Контактный телефон'), '', 'tel');
     const therapy = form.createDiv({ cls: 'pcrm-field pcrm-field-check' });
     therapy.createEl('label', { cls: 'pcrm-field-label', text: t('В терапии') });
@@ -160,12 +172,14 @@ export class ConsultationFormModal extends Modal {
   private formatEl: HTMLSelectElement | null = null;
   private requestEl: HTMLTextAreaElement | null = null;
   private resultEl: HTMLTextAreaElement | null = null;
+  private nameEl: HTMLInputElement | null = null;
+  private noClientFieldsEl: HTMLDivElement | null = null;
 
   constructor(
     app: App,
     private plugin: ConsultationPluginApi,
     private clients: TFile[],
-    private onSubmit: (client: TFile, data: ConsultationFormData) => void | Promise<void>,
+    private onSubmit: (client: TFile | null, data: ConsultationFormData) => void | Promise<void>,
   ) {
     super(app);
   }
@@ -202,6 +216,40 @@ export class ConsultationFormModal extends Modal {
     this.suggestEl = clientField.createDiv({ cls: 'pcrm-suggest' });
     this.suggestEl.hide();
     this.hintEl = clientField.createDiv({ cls: 'pcrm-client-hint', text: t('Клиент не выбран') });
+
+    // быстрый путь: создать клиента или записать без него
+    const clientActions = clientField.createDiv({ cls: 'pcrm-client-actions' });
+    clientActions
+      .createEl('button', { cls: 'pcrm-link-btn', text: t('+ Создать нового') })
+      .addEventListener('click', () => {
+        new QuickClientModal(this.app, async (name, phone) => {
+          const file = await this.plugin.createClientQuick(name, phone);
+          if (!file) {
+            new Notice(t('Клиент не создан'));
+            return;
+          }
+          this.clients.push(file);
+          this.selectClient(file);
+        }).open();
+      });
+
+    // разделитель, чтобы «без клиента» не сливалась с быстрым созданием
+    clientField.createDiv({ cls: 'pcrm-client-sep' });
+
+    // запись без клиента: кнопка всегда видна, поле имени появляется по выбору
+    const noClientBtn = clientField.createDiv({ cls: 'pcrm-noclient' });
+    noClientBtn
+      .createEl('button', { cls: 'pcrm-link-btn', text: t('Записать без клиента') })
+      .addEventListener('click', () => this.showNoClient(true));
+    const nameWrap = clientField.createDiv({ cls: 'pcrm-noclient-fields' });
+    this.noClientFieldsEl = nameWrap;
+    nameWrap.createEl('label', { cls: 'pcrm-field-label', text: t('Имя (клиент ещё не заведён)') });
+    this.nameEl = nameWrap.createEl('input', { cls: 'pcrm-input' });
+    this.nameEl.type = 'text';
+    nameWrap
+      .createEl('button', { cls: 'pcrm-link-btn', text: t('Указать клиента') })
+      .addEventListener('click', () => this.showNoClient(false));
+    nameWrap.hide();
 
     // --- дата и время — в одной строке ---
     const meta = form.createDiv({ cls: 'pcrm-meta-row-pair' });
@@ -288,12 +336,31 @@ export class ConsultationFormModal extends Modal {
     if (this.resultEl && !this.resultEl.value) this.resultEl.value = prev.result;
   }
 
+  /** Переключение между поиском клиента и записью без клиента. */
+  private showNoClient(no: boolean): void {
+    if (no) this.selected = null;
+    const row = this.contentEl.querySelector('.pcrm-client-row');
+    if (row) (row as HTMLElement).toggle(!no);
+    this.suggestEl?.toggle(!no);
+    if (this.hintEl) {
+      if (!no) {
+        this.hintEl.setText(this.selected ? `${t('Клиент')}: ${this.selected.basename}` : t('Клиент не выбран'));
+      }
+      this.hintEl.toggle(!no);
+    }
+    this.noClientFieldsEl?.toggle(no);
+    if (no) this.nameEl?.focus();
+    else if (this.searchEl) this.searchEl.focus();
+  }
+
   private async submit(): Promise<void> {
-    if (!this.selected) {
-      new Notice(t('Клиент не выбран'));
+    const noClientName = (this.nameEl?.value ?? '').trim();
+    if (!this.selected && !noClientName) {
+      new Notice(t('Выберите клиента или укажите имя'));
       return;
     }
     const data: ConsultationFormData = {
+      имя: this.selected ? '' : noClientName,
       дата: (this.dateEl?.value ?? '').trim(),
       время: (this.timeEl?.value ?? '').trim(),
       длительность: (this.durationEl?.value ?? '').trim(),
@@ -434,5 +501,45 @@ export class EncryptionPasswordModal extends Modal {
   onClose(): void {
     this.contentEl.empty();
     if (!this.submitted) this.onSubmit(null);
+  }
+}
+
+// ---------- Быстрая форма клиента: имя и телефон ----------
+
+export class QuickClientModal extends Modal {
+  private nameEl: HTMLInputElement | null = null;
+  private phoneEl: HTMLInputElement | null = null;
+
+  constructor(
+    app: App,
+    private onSubmit: (name: string, phone: string) => void | Promise<void>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Новый клиент'));
+    const form = this.contentEl.createDiv({ cls: 'pcrm-form' });
+    this.nameEl = addTextField(form, t('Имя'), '');
+    this.phoneEl = addTextField(form, t('Контактный телефон'), '', 'tel');
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText(t('Создать и записать')).setCta().onClick(() => void this.submit()))
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+    this.nameEl.focus();
+  }
+
+  private submit(): void {
+    const name = (this.nameEl?.value ?? '').trim();
+    if (!name) {
+      new Notice(t('Укажите имя'));
+      return;
+    }
+    const phone = (this.phoneEl?.value ?? '').trim();
+    this.close();
+    void this.onSubmit(name, phone);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
   }
 }

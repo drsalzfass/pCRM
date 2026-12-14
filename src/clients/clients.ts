@@ -57,5 +57,31 @@ export class ClientsModule {
     }).open();
   }
 
-  /** Форма новой консультации: поиск клиента, параметры, запрос и результат. */
+  /** Быстрое создание клиента: имя и телефон, без анкеты и без открытия вкладки. */
+  async createClientQuick(name: string, phone: string): Promise<TFile> {
+    const dir = `${this.host.settings.folderPractice}/${this.host.sub('clients')}`;
+    let path = `${dir}/${name}.md`;
+    let n = 2;
+    while (this.host.app.vault.getAbstractFileByPath(path) instanceof TFile) {
+      path = `${dir}/${name}-${n}.md`;
+      n++;
+    }
+    const content = applyPlaceholders(CLIENT_TEMPLATE, {
+      фио: name,
+      имя: name,
+      отчество: '',
+      фамилия: '',
+      'дата рождения': '',
+      'место рождения': '',
+      пол: '',
+      'семейное положение': '',
+      'контактный телефон': phone,
+      'в терапии': 'да',
+      дата: moment().format('YYYY-MM-DD'),
+    });
+    await this.host.ensureFolder(dir);
+    const file = await this.host.app.vault.create(path, content);
+    this.host.scheduleSync();
+    return file;
+  }
 }

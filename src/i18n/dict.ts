@@ -527,6 +527,34 @@ const en: Record<string, string> = {
   'Ссылки в заметках обновятся.': 'Links in notes will be updated.',
   'Переименовать': 'Rename',
 
+  'Не запрашивать пароль повторно': 'Do not ask for the password again',
+  'Выведенный ключ шифрования сохраняется в профиле Obsidian этого устройства: пароль спрашивается один раз. Сам пароль нигде не хранится':
+    'The derived key is stored in the Obsidian profile of this device; the password is asked once. The password itself is never stored',
+  'Забыть ключ на этом устройстве': 'Forget the key on this device',
+  'Удаляет сохранённый ключ из профиля: следующий обмен запросит пароль заново':
+    'Removes the stored key from the profile; the next sync will ask for the password again',
+  'Забыть сохранённый ключ?': 'Forget the stored key?',
+  'Следующий обмен запросит пароль шифрования заново':
+    'The next sync will ask for the encryption password again',
+  'Забыть': 'Forget',
+  'Ключ удалён из профиля этого устройства': 'Key removed from this device profile',
+		'Откройте заметку консультации': 'Open a consultation note',
+  '+ Создать нового': '+ Add new',
+  'Записать без клиента': 'Book without a client',
+  'Имя (клиент ещё не заведён)': 'Name (client not registered yet)',
+  'Указать клиента': 'Select a client',
+  'Выберите клиента или укажите имя': 'Select a client or enter a name',
+  'Создать и записать': 'Create and book',
+  'Укажите имя': 'Enter a name',
+  'Клиент не создан': 'Client was not created',
+  'Не женат / не замужем': 'Single',
+  'Женат / замужем': 'Married',
+  'В отношениях': 'In a relationship',
+  'Гражданский брак': 'Civil partnership',
+  'В разводе': 'Divorced',
+  'Вдовец / вдова': 'Widower / widow',
+  'Привязать клиента': 'Link a client',
+  'Консультация привязана к клиенту': 'Consultation linked to the client',
 };
 
 export const DICT: Record<string, string> = en;

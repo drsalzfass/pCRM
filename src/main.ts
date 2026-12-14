@@ -10,6 +10,7 @@ import { ExplorerModule } from './explorer/explorer';
 import { ClientsModule } from './clients/clients';
 import { ConsultationsModule } from './consultations/consultations';
 import { DailyNotesModule } from './journal/daily-notes';
+import { ClientPickerModal } from './ui/modals';
 import { StructureModule } from './vault/structure';
 
 export default class PcrmPlugin extends Plugin {
@@ -99,6 +100,7 @@ export default class PcrmPlugin extends Plugin {
       ensureFolder: (path) => this.ensureFolder(path),
       scheduleSync: (delayMs) => this.scheduleSync(delayMs),
       createNewClient: () => this.createNewClient(),
+      createClientQuick: (name, phone) => this.createClientQuick(name, phone),
     });
     this.addSettingTab(new PcrmSettingTab(this.app, this));
 
@@ -136,6 +138,19 @@ export default class PcrmPlugin extends Plugin {
       name: t('Новый клиент'),
       callback: () => void this.createNewClient(),
     });
+      this.addCommand({
+      	id: 'link-consultation-to-client',
+      	name: 'Привязать клиента',
+      	checkCallback: (checking: boolean) => {
+      		const file = this.app.workspace.getActiveFile();
+      		if (!file || file.parent?.path !== this.sub('consultations')) return false;
+      		if (checking) return true;
+      		new ClientPickerModal(this.app, this, (client) => {
+      			void this.linkConsultationToClient(file, client.basename);
+      		}).open();
+      		return true;
+      	},
+      });
     this.addCommand({
       id: 'sync-now',
       name: t('Синхронизировать сейчас'),
@@ -309,6 +324,14 @@ export default class PcrmPlugin extends Plugin {
 
   async createNewClient(): Promise<void> {
     return this.clients.createNewClient();
+  }
+
+  async createClientQuick(name: string, phone: string): Promise<TFile | null> {
+    return this.clients.createClientQuick(name, phone);
+  }
+
+  async linkConsultationToClient(file: TFile, clientName: string): Promise<void> {
+    return this.consultations.linkToClient(file, clientName);
   }
 
   async createConsultation(): Promise<void> {

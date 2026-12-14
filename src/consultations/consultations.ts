@@ -14,6 +14,8 @@ export interface ConsultationsHost {
   scheduleSync(delayMs?: number): void;
   /** Фолбэк: если в практике ещё нет ни одного клиента. */
   createNewClient(): Promise<void>;
+  /** Быстрое создание клиента (имя + телефон) — для формы консультации. */
+  createClientQuick(name: string, phone: string): Promise<TFile | null>;
 }
 
 export class ConsultationsModule {
@@ -26,22 +28,19 @@ export class ConsultationsModule {
       folder instanceof TFolder
         ? folder.children.filter((c): c is TFile => c instanceof TFile && c.extension === 'md')
         : [];
-    if (!clients.length) {
-      new Notice(t('Сначала создайте клиента'));
-      await this.host.createNewClient();
-      return;
-    }
     clients.sort((a, b) => a.basename.localeCompare(b.basename, 'ru'));
     const api: ConsultationPluginApi = {
       settings: this.host.settings,
       readPreviousConsultation: (client) => this.readPreviousConsultation(client),
+      createClientQuick: (name, phone) => this.host.createClientQuick(name, phone),
     };
+    // форма открывается и при пустом списке: клиента можно создать прямо в ней
     new ConsultationFormModal(this.host.app, api, clients, (client, data) =>
       void this.writeConsultation(client, data),
     ).open();
   }
 
-  private async writeConsultation(client: TFile, data: ConsultationFormData): Promise<void> {
+  private async writeConsultation(client: TFile | null, data: ConsultationFormData): Promise<void> {
     const date = data.дата || moment().format('YYYY-MM-DD');
     const time = data.время || moment().format('HH:mm');
     const name = `${date} ${time.replace(':', '-')}`;
@@ -53,8 +52,8 @@ export class ConsultationsModule {
       path = `${dir}/${name}-${n}.md`;
       n++;
     }
-    const content = applyPlaceholders(CONSULTATION_TEMPLATE, {
-      клиент: client.basename,
+    let content = applyPlaceholders(CONSULTATION_TEMPLATE, {
+      клиент: client ? client.basename : '',
       дата: date,
       время: time,
       формат: data.формат,
@@ -66,11 +65,30 @@ export class ConsultationsModule {
       'запрос многострочно': data.запрос,
       'ожидаемый результат многострочно': data['ожидаемый результат'],
     });
+    if (!client) {
+      // запись без клиента: вместо ссылки — пустое поле клиента и имя
+      content = content.replace('клиент: "[[]]"', `клиент: ""\nимя: "${yamlValue(data.имя)}"`);
+    }
     await this.host.ensureFolder(dir);
     const file = await this.host.app.vault.create(path, content);
     const leaf = this.host.app.workspace.getLeaf('tab');
     if (leaf) await leaf.openFile(file);
     new Notice(t('Создана консультация'));
+    this.host.scheduleSync();
+  }
+
+  /** Привязывает консультацию без клиента к клиенту: поле «имя» заменяется ссылкой. */
+  async linkToClient(file: TFile, clientName: string): Promise<void> {
+    const link = `клиент: "[[${clientName}]]"`;
+    let text = await this.host.app.vault.read(file);
+    if (/^имя:/im.test(text)) {
+      text = text.replace(/^имя:.*$/im, link);
+    } else if (/^клиент:\s*""\s*$/im.test(text)) {
+      text = text.replace(/^клиент:\s*""\s*$/im, link);
+    } else {
+      text = text.replace(/^---\n/, `---\n${link}\n`);
+    }
+    await this.host.app.vault.modify(file, text);
     this.host.scheduleSync();
   }
 
