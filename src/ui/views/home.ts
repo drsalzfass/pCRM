@@ -7,10 +7,10 @@ import {
   moment,
   setIcon,
 } from 'obsidian';
-import { VIEW_TYPE_PCRM_HOME } from '../constants';
-import { t } from '../i18n';
+import { VIEW_TYPE_PCRM_HOME } from '../../constants';
+import { t } from '../../i18n';
 import { ClientPickerModal } from '../modals';
-import type PcrmPlugin from '../main';
+import type PcrmPlugin from '../../main';
 
 export class HomeView extends ItemView {
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) {

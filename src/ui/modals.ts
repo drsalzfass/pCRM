@@ -8,8 +8,16 @@ import {
   TFolder,
   moment,
 } from 'obsidian';
-import { t } from './i18n';
-import type PcrmPlugin from './main';
+import { t } from '../i18n';
+import type PcrmPlugin from '../main';
+import type { PcrmSettings } from './views/settings';
+
+/** Минимальный контракт плагина для формы консультации: форма не зависит
+ *  от класса плагина — только от настроек и чтения предыдущей консультации. */
+export interface ConsultationPluginApi {
+  settings: PcrmSettings;
+  readPreviousConsultation(client: TFile): Promise<{ request: string; result: string }>;
+}
 
 export interface ClientFormData {
   имя: string;
@@ -155,7 +163,7 @@ export class ConsultationFormModal extends Modal {
 
   constructor(
     app: App,
-    private plugin: PcrmPlugin,
+    private plugin: ConsultationPluginApi,
     private clients: TFile[],
     private onSubmit: (client: TFile, data: ConsultationFormData) => void | Promise<void>,
   ) {

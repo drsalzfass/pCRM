@@ -4,10 +4,10 @@ import {
   WorkspaceLeaf,
   moment,
 } from 'obsidian';
-import { VIEW_TYPE_PCRM_CALENDAR } from '../constants';
-import { t } from '../i18n';
+import { VIEW_TYPE_PCRM_CALENDAR } from '../../constants';
+import { t } from '../../i18n';
 import { ConfirmModal } from '../modals';
-import type PcrmPlugin from '../main';
+import type PcrmPlugin from '../../main';
 
 export interface CalendarItem {
   file: TFile;

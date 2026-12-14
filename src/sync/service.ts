@@ -1,6 +1,6 @@
 import { Notice, requestUrl, TAbstractFile, TFile, TFolder } from 'obsidian';
-import type PcrmPlugin from './main';
-import { t } from './i18n';
+import type PcrmPlugin from '../main';
+import { t } from '../i18n';
 
 /** Штамп файла в журнале: состояние на момент последнего обмена. */
 export interface Stamp {

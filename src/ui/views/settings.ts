@@ -1,7 +1,7 @@
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
-import type PcrmPlugin from '../main';
+import type PcrmPlugin from '../../main';
 import { openSettingsSection, type SettingsSection } from './settings_window';
-import { t, setLanguage } from '../i18n';
+import { t, setLanguage } from '../../i18n';
 import { ConfirmModal } from '../modals';
 
 export interface PcrmSettings {
