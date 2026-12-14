@@ -1,8 +1,9 @@
 import { Notice, Plugin, TAbstractFile, TFile, moment } from 'obsidian';
 import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
-import { PcrmSettings, DEFAULT_SETTINGS, PcrmSettingTab } from './ui/views/settings';
+import { PcrmSettings, DEFAULT_SETTINGS, emptyEncryption, PcrmSettingTab } from './ui/views/settings';
 import { SyncService, Stamp } from './sync/service';
+import { CryptoService } from './sync/crypto';
 import { CalendarView } from './ui/views/calendar';
 import { HomeView } from './ui/views/home';
 import { ExplorerModule } from './explorer/explorer';
@@ -19,6 +20,8 @@ export default class PcrmPlugin extends Plugin {
 
   // публичное поле: SyncService читает и пишет штампы обмена
   fileStamps: Record<string, Stamp> = {};
+    /** Шифрование на границе синхронизации; создаётся в onload до sync. */
+  crypto!: CryptoService;
   private sync!: SyncService;
   private internalUntil = 0;
 
@@ -48,6 +51,7 @@ export default class PcrmPlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.sync = new SyncService(this);
+    this.crypto = new CryptoService(this);
     await this.loadSettings();
 
     // модули доменов: после loadSettings (настройки готовы), до команд и подписок
@@ -220,6 +224,8 @@ export default class PcrmPlugin extends Plugin {
       | { settings?: Partial<PcrmSettings>; fileStamps?: Record<string, Stamp>; lastSync?: number }
       | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data?.settings ?? {});
+    // настройки шифрования: у обновившихся пользователей блока ещё нет
+    if (!this.settings.encryption) this.settings.encryption = emptyEncryption();
     // прежний интервал 15 мин приводится к новому диапазону 1–5 мин
     if (this.settings.syncIntervalMinutes > 5) this.settings.syncIntervalMinutes = 5;
     if (this.settings.syncIntervalMinutes < 1) this.settings.syncIntervalMinutes = 3;

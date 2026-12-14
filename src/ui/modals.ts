@@ -377,3 +377,62 @@ export class ConfirmModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+/** Просит пароль шифрования; confirm — с повтором при установке и смене. */
+export class EncryptionPasswordModal extends Modal {
+  private firstValue = '';
+  private secondValue = '';
+  private submitted = false;
+
+  constructor(
+    app: App,
+    private onSubmit: (password: string | null) => void,
+    private opts: { title?: string; confirm?: boolean } = {},
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.opts.title ?? t('Пароль шифрования'));
+    new Setting(this.contentEl)
+      .setName(t('Пароль'))
+      .addText((text) => {
+        text.inputEl.type = 'password';
+        text.onChange((v) => {
+          this.firstValue = v;
+        });
+      });
+    if (this.opts.confirm) {
+      new Setting(this.contentEl)
+        .setName(t('Повторите пароль'))
+        .addText((text) => {
+          text.inputEl.type = 'password';
+          text.onChange((v) => {
+            this.secondValue = v;
+          });
+        });
+    }
+    new Setting(this.contentEl)
+      .addButton((b) =>
+        b.setButtonText(t('Подтвердить')).setCta().onClick(() => {
+          if (!this.firstValue) {
+            new Notice(t('Введите пароль'));
+            return;
+          }
+          if (this.opts.confirm && this.firstValue !== this.secondValue) {
+            new Notice(t('Пароли не совпадают'));
+            return;
+          }
+          this.submitted = true;
+          this.close();
+          this.onSubmit(this.firstValue);
+        }),
+      )
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    if (!this.submitted) this.onSubmit(null);
+  }
+}

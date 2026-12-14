@@ -2,7 +2,26 @@ import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../../main';
 import { openSettingsSection, type SettingsSection } from './settings_window';
 import { t, setLanguage } from '../../i18n';
-import { ConfirmModal } from '../modals';
+import { ConfirmModal, EncryptionPasswordModal } from '../modals';
+
+/** Настройки шифрования данных при синхронизации. */
+export interface EncryptionSettings {
+  enabled: boolean;
+  /** Итерации PBKDF2. */
+  iterations: number;
+  /** Локальная соль (base64): верификатор пароля и соль конвертов этого устройства. */
+  vSalt: string;
+  /** Метка «пароль тот же» — зашифрованная константа; на сервер не пишется. */
+  verifier: string | null;
+  /** Поколение шифрования: растёт при включении и смене пароля. */
+  epoch: number;
+  /** Отложенная перезаливка: 'encrypt' — зашифровать всё, 'plain' — снять шифрование. */
+  pending: '' | 'encrypt' | 'plain';
+}
+
+export function emptyEncryption(): EncryptionSettings {
+  return { enabled: false, iterations: 600000, vSalt: '', verifier: null, epoch: 0, pending: '' };
+}
 
 export interface PcrmSettings {
   language: 'ru' | 'en';
@@ -47,6 +66,9 @@ export interface PcrmSettings {
   syncStartDelaySeconds: number;
   syncMaxDirs: number;
   syncTwoWayDelete: boolean;
+
+  /** Шифрование содержимого при обмене с сервером. */
+  encryption: EncryptionSettings;
 
   hideServiceFolders: boolean;
   showServiceFolderButton: boolean;
@@ -95,6 +117,8 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   syncStartDelaySeconds: 10,
   syncMaxDirs: 2000,
   syncTwoWayDelete: false,
+
+  encryption: emptyEncryption(),
 
   hideServiceFolders: false,
   showServiceFolderButton: true,
@@ -748,6 +772,74 @@ export class PcrmSettingTab extends PluginSettingTab {
           ).open();
         }),
       );
+
+    // ---------- Шифрование ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Шифрование') });
+
+    new Setting(containerEl)
+      .setName(t('Шифровать данные при синхронизации'))
+      .setDesc(t('Файлы на сервере хранятся зашифрованными (AES-256-GCM). Пароль не восстанавливается: без него данные на сервере недоступны. На каждом устройстве введите тот же пароль'))
+      .addToggle((tg) =>
+        tg.setValue(s.encryption.enabled).onChange((v) => {
+          if (v === s.encryption.enabled) return;
+          if (v) {
+            tg.setValue(false);
+            new EncryptionPasswordModal(
+              this.app,
+              (pw) => {
+                if (pw === null) return;
+                void this.plugin.crypto.enable(pw).then(() => {
+                  new Notice(t('Шифрование включено: файлы перезальются на сервер при следующем обмене'));
+                  rerender();
+                });
+              },
+              { title: t('Задайте пароль шифрования'), confirm: true },
+            ).open();
+          } else {
+            new ConfirmModal(
+              this.app,
+              t('Отключить шифрование?'),
+              t('При следующем обмене все файлы перезальются на сервер в открытом виде'),
+              () => {
+                void this.plugin.crypto.disable().then(rerender);
+              },
+              t('Отключить'),
+            ).open();
+          }
+        }),
+      );
+
+    if (s.encryption.enabled) {
+      new Setting(containerEl)
+        .setName(t('Сменить пароль шифрования'))
+        .setDesc(t('Файлы на сервере будут перезалиты новым паролем при следующем обмене; на других устройствах введите новый пароль'))
+        .addButton((btn) =>
+          btn.setButtonText(t('Сменить')).onClick(() => {
+            new EncryptionPasswordModal(
+              this.app,
+              (pw) => {
+                if (pw === null) return;
+                void this.plugin.crypto.changePassword(pw).then(() => {
+                  new Notice(t('Пароль сменён: файлы перезальются при следующем обмене'));
+                  rerender();
+                });
+              },
+              { title: t('Новый пароль шифрования'), confirm: true },
+            ).open();
+          }),
+        );
+      if (s.encryption.pending === 'encrypt') {
+        containerEl.createEl('div', {
+          cls: 'pcrm-sync-status',
+          text: t('Следующий обмен перезальет файлы зашифрованными'),
+        });
+      } else if (s.encryption.pending === 'plain') {
+        containerEl.createEl('div', {
+          cls: 'pcrm-sync-status',
+          text: t('Следующий обмен перезальет файлы в открытом виде'),
+        });
+      }
+    }
 
     // ---------- Действия ----------
     containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Действия') });

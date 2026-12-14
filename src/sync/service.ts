@@ -212,8 +212,17 @@ export class SyncService {
     this.plugin.markInternal(15000);
     if (manual) this.progressNotice = new Notice(t('Синхронизирую…'), 0);
     try {
+      if (this.plugin.settings.encryption?.enabled && this.plugin.crypto.needsPassword()) {
+        const unlocked = await this.plugin.crypto.ensureKeyForSync();
+        if (!unlocked) {
+          new Notice(t('Синхронизация отменена: не введён пароль шифрования'));
+          return;
+        }
+      }
       const result = await this.syncAll(mode);
       this.plugin.lastSyncAt = Date.now();
+      const encPending = this.plugin.settings.encryption;
+      if (encPending && encPending.pending && result.errors.length === 0) encPending.pending = '';
       await this.plugin.saveAll();
       const counts = result.counts;
       const total =
@@ -324,6 +333,29 @@ export class SyncService {
     // «отсутствие на сервере» ничего не доказывает — удаления запрещены
     const canDelete = s.syncTwoWayDelete && scan.errors.length === 0;
 
+    // отложенная перезаливка после включения/выключения/смены шифрования
+    const pendingForce = (s.encryption?.pending ?? '') !== '';
+    if (pendingForce && mode === 'down') mode = 'up';
+    // первая привязка устройства: пароль подтверждается расшифровкой файла с сервера
+    if (this.plugin.crypto.needsValidation()) {
+      const probe = scan.files.find((r) => !r.dir) ?? null;
+      if (probe) {
+        const ok = await this.plugin.crypto.validateKey(await this.fetchRaw(probe.path));
+        if (!ok) {
+          new Notice(t('Неверный пароль шифрования — обмен прерван'));
+          return {
+            counts,
+            errors: [t('Неверный пароль шифрования')],
+            conflictPaths: [],
+            skippedDirs: scan.skippedDirs,
+            limit: scan.limit,
+          };
+        }
+      } else {
+        await this.plugin.crypto.validateKey(new ArrayBuffer(0));
+      }
+    }
+
     // решения собираются в списки, исполнение идёт параллельно
     const transfers: Array<() => Promise<void>> = [];
     const deletions: Array<() => Promise<void>> = [];
@@ -349,6 +381,10 @@ export class SyncService {
         }
         continue;
       }
+      if (pendingForce) {
+        transfers.push(this.uploadTask(f, counts, errors));
+        continue;
+      }
       const localChanged = stamp ? Math.abs(f.stat.mtime - stamp.mtime) > MTIME_EPSILON : true;
       const remoteChanged = stamp ? r.mtime > stamp.mtime + MTIME_EPSILON : true;
       if (!localChanged && !remoteChanged) continue;
@@ -362,43 +398,36 @@ export class SyncService {
         transfers.push(this.downloadTask(f.path, counts, errors));
       } else if (localChanged && !remoteChanged) {
         transfers.push(this.uploadTask(f, counts, errors));
-      } else if (f.stat.size === r.size) {
-        // содержимое совпадает — просто фиксируем штамп
-        journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
+      } else if (this.sizeMayMatch(f.stat.size, r.size)) {
+        // размеры допускают совпадение: сверяем байты, прежде чем объявлять конфликт
+        transfers.push(() =>
+          this.runTask(async () => {
+            try {
+              const remoteData = await this.fetchRemote(f.path);
+              const localData = await vault.readBinary(f);
+              if (bytesEqual(new Uint8Array(remoteData), new Uint8Array(localData))) {
+                journal[f.path] = { mtime: f.stat.mtime, size: f.stat.size };
+                return;
+              }
+              await this.resolveConflict(f, r, remoteData, conflictPaths, counts, errors);
+            } catch (e) {
+              errors.push(`${f.path}: ${this.errText(e)}`);
+            }
+          }, f.path, errors),
+        );
       } else {
         // обе стороны изменили содержимое: побеждает более свежая версия,
         // проигравшая сохраняется рядом как конфликтная копия
-        counts.conflicts++;
-        conflictPaths.push(f.path);
-        if (f.stat.mtime >= r.mtime) {
-          // проигрывает серверная версия: копия — до перезаписи
-          transfers.push(() =>
-            this.runTask(async () => {
-              try {
-                const remoteData = await this.fetchRemote(f.path);
-                await this.writeConflictFile(f.path, remoteData);
-              } catch (e) {
-                errors.push(`${f.path}: ${this.errText(e)}`);
-              }
-              await this.upload(f);
-              counts.uploaded++;
-            }, f.path, errors),
-          );
-        } else {
-          // проигрывает локальная версия: копия — до перезаписи
-          transfers.push(() =>
-            this.runTask(async () => {
-              try {
-                const localData = await vault.readBinary(f);
-                await this.writeConflictFile(f.path, localData);
-              } catch (e) {
-                errors.push(`${f.path}: ${this.errText(e)}`);
-              }
-              await this.download(f.path);
-              counts.downloaded++;
-            }, f.path, errors),
-          );
-        }
+        transfers.push(() =>
+          this.runTask(async () => {
+            try {
+              const remoteData = await this.fetchRemote(f.path).catch(() => null);
+              await this.resolveConflict(f, r, remoteData, conflictPaths, counts, errors);
+            } catch (e) {
+              errors.push(`${f.path}: ${this.errText(e)}`);
+            }
+          }, f.path, errors),
+        );
       }
     }
 
@@ -442,7 +471,10 @@ export class SyncService {
    *  журнал штампов. */
   private async upload(f: TFile): Promise<void> {
     this.reportProgress('Выгружаю: %1', f.path);
-    const data = await this.plugin.app.vault.readBinary(f);
+    const raw = await this.plugin.app.vault.readBinary(f);
+    // шифрование на границе обмена: локальный файл остаётся открытым;
+    // без ключа метод бросит ошибку — открытым текстом уйти не может
+    const data = await this.plugin.crypto.encodeForUpload(raw);
     await this.ensureRemoteDir(f.path);
     await requestUrl({
       url: this.pathUrl(f.path),
@@ -489,14 +521,55 @@ export class SyncService {
     this.plugin.fileStamps[path] = { mtime: file.stat.mtime, size: file.stat.size };
   }
 
-  /** Содержимое файла с сервера. */
-  private async fetchRemote(path: string): Promise<ArrayBuffer> {
+  /** Сырое содержимое файла с сервера, без расшифровки. */
+  private async fetchRaw(path: string): Promise<ArrayBuffer> {
     const resp = await requestUrl({
       url: this.pathUrl(path),
       method: 'GET',
       headers: this.authHeader(),
     });
     return resp.arrayBuffer;
+  }
+
+  /** Содержимое файла с сервера: расшифровка, если это конверт. */
+  private async fetchRemote(path: string): Promise<ArrayBuffer> {
+    return this.plugin.crypto.decodeFetched(await this.fetchRaw(path));
+  }
+
+  /** Быстрая отсечка по размерам перед сверкой байтов. */
+  private sizeMayMatch(plainSize: number, remoteSize: number): boolean {
+    if (this.plugin.settings.encryption?.enabled) {
+      return remoteSize >= this.plugin.crypto.minEncryptedSize(plainSize);
+    }
+    return plainSize === remoteSize;
+  }
+
+  /** Конфликт: побеждает более свежая версия, проигравшая сохраняется рядом. */
+  private async resolveConflict(
+    f: TFile,
+    r: RemoteEntry,
+    remoteData: ArrayBuffer | null,
+    conflictPaths: string[],
+    counts: SyncCounts,
+    errors: string[],
+  ): Promise<void> {
+    counts.conflicts++;
+    conflictPaths.push(f.path);
+    if (f.stat.mtime >= r.mtime) {
+      if (remoteData) await this.writeConflictFile(f.path, remoteData);
+      await this.upload(f);
+      counts.uploaded++;
+    } else {
+      const vault = this.plugin.app.vault;
+      await this.writeConflictFile(f.path, await vault.readBinary(f));
+      if (remoteData) {
+        const file = await this.writeLocalBinary(f.path, remoteData);
+        this.plugin.fileStamps[f.path] = { mtime: file.stat.mtime, size: file.stat.size };
+      } else {
+        await this.download(f.path);
+      }
+      counts.downloaded++;
+    }
   }
 
   /** Записывает содержимое в локальный файл, создавая папку при необходимости. */
@@ -987,4 +1060,10 @@ export class SyncService {
       this.progressNotice.setMessage(t(template).replace('%1', arg));
     }
   }
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
