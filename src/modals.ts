@@ -347,6 +347,7 @@ export class ConfirmModal extends Modal {
     private title: string,
     private message: string,
     private onConfirm: () => void,
+    private confirmText: string = t('Создать'),
   ) {
     super(app);
   }
@@ -356,7 +357,7 @@ export class ConfirmModal extends Modal {
     this.contentEl.createDiv({ cls: 'pcrm-confirm-text', text: this.message });
     new Setting(this.contentEl)
       .addButton((b) =>
-        b.setButtonText(t('Создать')).setCta().onClick(() => {
+        b.setButtonText(this.confirmText).setCta().onClick(() => {
           this.close();
           this.onConfirm();
         }),

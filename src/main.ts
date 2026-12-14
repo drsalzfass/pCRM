@@ -26,6 +26,8 @@ import { HomeView } from './views/home';
 export default class PcrmPlugin extends Plugin {
   settings: PcrmSettings;
   lastSyncAt = 0;
+  /** Результат последней проверки соединения: показывается в настройках. */
+  syncStatus: { ok: boolean; message: string } | null = null;
 
   // публичное поле: SyncService читает и пишет штампы обмена
   fileStamps: Record<string, Stamp> = {};

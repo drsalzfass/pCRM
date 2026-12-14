@@ -144,10 +144,21 @@ export class SyncService {
 
   async testConnection(): Promise<void> {
     if (!this.ready()) {
-      new Notice(t(this.readyHint()));
+      const hint = t(this.readyHint());
+      this.plugin.syncStatus = { ok: false, message: hint };
+      new Notice(hint);
       return;
     }
     const url = this.pathUrl('');
+    // результат остаётся в настройках как постоянная строка статуса
+    const okMsg = (m: string): void => {
+      this.plugin.syncStatus = { ok: true, message: t(m) };
+      new Notice(t(m));
+    };
+    const failMsg = (m: string): void => {
+      this.plugin.syncStatus = { ok: false, message: t(m) };
+      new Notice(t(m));
+    };
     if (url.toLowerCase().startsWith('http://')) {
       new Notice(t('Адрес без https: пароль передаётся открытым текстом'));
     }
@@ -158,24 +169,25 @@ export class SyncService {
         headers: { Depth: '0', 'Content-Type': 'application/xml', ...this.authHeader() },
         body: PROPFIND_BODY,
       });
-      new Notice(t('Соединение установлено'));
+      okMsg('Соединение установлено');
     } catch (e) {
       const status = (e as { status?: number })?.status ?? 0;
       if (status === 404) {
         // корневой папки нет: создаём и считаем проверку успешной
         try {
           await requestUrl({ url, method: 'MKCOL', headers: this.authHeader() });
-          new Notice(t('Соединение установлено; папка на сервере создана'));
+          okMsg('Соединение установлено; папка на сервере создана');
         } catch (e2) {
           // 405 от MKCOL означает «метод не поддерживается», обычно папка уже существует
           const st = (e2 as { status?: number })?.status ?? 0;
-          new Notice(st === 405 ? t('Соединение установлено; папка уже существует') : t('Сервер недоступен'));
+          if (st === 405) okMsg('Соединение установлено; папка уже существует');
+          else failMsg('Сервер недоступен');
         }
         return;
       }
-      if (status === 405) new Notice(t('Похоже, это не WebDAV-адрес'));
-      else if (status === 401 || status === 403) new Notice(t('Проверьте адрес и токен'));
-      else new Notice(t('Сервер недоступен'));
+      if (status === 405) failMsg('Похоже, это не WebDAV-адрес');
+      else if (status === 401 || status === 403) failMsg('Проверьте адрес и токен');
+      else failMsg('Сервер недоступен');
     }
   }
 

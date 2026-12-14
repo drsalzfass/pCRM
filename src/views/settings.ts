@@ -2,6 +2,7 @@ import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type PcrmPlugin from '../main';
 import { openSettingsSection, type SettingsSection } from './settings_window';
 import { t, setLanguage } from '../i18n';
+import { ConfirmModal } from '../modals';
 
 export interface PcrmSettings {
   language: 'ru' | 'en';
@@ -239,7 +240,37 @@ export class PcrmSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(t('Язык интерфейса'))
       .setDesc(t('Русский или английский'))
-      .addDropdown((dd) =>
+      .addDropdown((dd) => {
+        const applyLanguage = (next: 'ru' | 'en'): void => {
+          // снимок фактических имён ДО перезаписи: по нему ищем папки на диске
+          const fromNames = {
+            folderPractice: s.folderPractice,
+            subfolderClients: s.subfolderClients,
+            subfolderConsultations: s.subfolderConsultations,
+            folderProjects: s.folderProjects,
+            folderEncyclopedia: s.folderEncyclopedia,
+            folderJournal: s.folderJournal,
+            folderPurchases: s.folderPurchases,
+            folderNotes: s.folderNotes,
+            folderBooks: s.folderBooks,
+            folderLearning: s.folderLearning,
+            subfolderLectures: s.subfolderLectures,
+            subfolderSeminars: s.subfolderSeminars,
+            subfolderTrainings: s.subfolderTrainings,
+            folderFiles: s.folderFiles,
+            templateClient: s.templateClient,
+            templateConsultation: s.templateConsultation,
+            templateDaily: s.templateDaily,
+            templatePurchases: s.templatePurchases,
+          };
+          s.language = next;
+          setLanguage(next);
+          Object.assign(s, languageFolderNames(next));
+          void this.plugin.saveAll();
+          void this.plugin.renameLanguageFolders(fromNames);
+          this.plugin.refreshServiceFolders();
+          this.display(); rerender();
+        };
         dd
           .addOption('ru', t('Русский'))
           .addOption('en', t('Английский'))
@@ -247,41 +278,51 @@ export class PcrmSettingTab extends PluginSettingTab {
           .onChange((v) => {
             const next: 'ru' | 'en' = v === 'en' ? 'en' : 'ru';
             if (next === s.language) return;
-            // снимок фактических имён ДО перезаписи: по нему ищем папки на диске
-            const fromNames = {
-              folderPractice: s.folderPractice,
-              subfolderClients: s.subfolderClients,
-              subfolderConsultations: s.subfolderConsultations,
-              folderProjects: s.folderProjects,
-              folderEncyclopedia: s.folderEncyclopedia,
-              folderJournal: s.folderJournal,
-              folderPurchases: s.folderPurchases,
-              folderNotes: s.folderNotes,
-              folderBooks: s.folderBooks,
-              folderLearning: s.folderLearning,
-              subfolderLectures: s.subfolderLectures,
-              subfolderSeminars: s.subfolderSeminars,
-              subfolderTrainings: s.subfolderTrainings,
-              folderFiles: s.folderFiles,
-              templateClient: s.templateClient,
-              templateConsultation: s.templateConsultation,
-              templateDaily: s.templateDaily,
-              templatePurchases: s.templatePurchases,
+            // превью: какие папки и шаблоны переименует смена языка
+            const to = languageFolderNames(next);
+            const pairs: string[] = [];
+            const pushPair = (o: string, n: string): void => {
+              if (o && n && o.toLowerCase() !== n.toLowerCase()) pairs.push(`${o} → ${n}`);
             };
-            const oldLang = s.language;
-            s.language = next;
-            setLanguage(next);
-            Object.assign(s, languageFolderNames(next));
-            void this.plugin.saveAll();
-            void this.plugin.renameLanguageFolders(fromNames);
-            this.plugin.refreshServiceFolders();
-            this.display(); rerender();
-          }),
-      );
+            pushPair(s.folderPractice, to.folderPractice);
+            pushPair(s.subfolderClients, to.subfolderClients);
+            pushPair(s.subfolderConsultations, to.subfolderConsultations);
+            pushPair(s.folderProjects, to.folderProjects);
+            pushPair(s.folderEncyclopedia, to.folderEncyclopedia);
+            pushPair(s.folderJournal, to.folderJournal);
+            pushPair(s.folderPurchases, to.folderPurchases);
+            pushPair(s.folderNotes, to.folderNotes);
+            pushPair(s.folderBooks, to.folderBooks);
+            pushPair(s.folderLearning, to.folderLearning);
+            pushPair(s.subfolderLectures, to.subfolderLectures);
+            pushPair(s.subfolderSeminars, to.subfolderSeminars);
+            pushPair(s.subfolderTrainings, to.subfolderTrainings);
+            pushPair(s.folderFiles, to.folderFiles);
+            pushPair(s.templateClient, to.templateClient);
+            pushPair(s.templateConsultation, to.templateConsultation);
+            pushPair(s.templateDaily, to.templateDaily);
+            pushPair(s.templatePurchases, to.templatePurchases);
+            if (pairs.length === 0) {
+              applyLanguage(next);
+              return;
+            }
+            const shown = pairs.slice(0, 8).join('\n');
+            const tail = pairs.length > 8 ? `\n… (+${pairs.length - 8})` : '';
+            new ConfirmModal(
+              this.app,
+              t('Переименовать папки?'),
+              `${t('Папки и шаблоны будут переименованы:')}\n${shown}${tail}\n\n${t('Ссылки в заметках обновятся.')}`,
+              () => applyLanguage(next),
+              t('Переименовать'),
+            ).open();
+            // пока не подтверждено — показываем прежний язык
+            dd.setValue(s.language);
+          });
+      });
 
     new Setting(containerEl)
       .setName(t('Открывать главную страницу при запуске'))
-      .setDesc(t('Главная страница открывается сразу после старте Obsidian'))
+      .setDesc(t('Главная страница открывается сразу после старта Obsidian'))
       .addToggle((tg) =>
         tg.setValue(s.showHomeOnStart).onChange((v) => {
           s.showHomeOnStart = v;
@@ -358,42 +399,28 @@ export class PcrmSettingTab extends PluginSettingTab {
 
     // ---------- Консультации ----------
 
-    const costWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
-    const costValue = costWrap.createEl('span', {
-      cls: 'pcrm-slider-value',
-      text: `${String(s.consultationCost).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} \u20BD`,
-    });
-    new Setting(costWrap)
+    new Setting(containerEl)
       .setName(t('Базовая цена консультации'))
-      .setDesc(t('От 0 до 10 000 \u20BD с шагом 100 \u20BD'))
-      .addSlider((sl) =>
-        sl.setLimits(0, 10000, 100)
-          .setValue(s.consultationCost)
-          .setDynamicTooltip()
-          .onChange((v) => {
-            s.consultationCost = v;
-            costValue.setText(`${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} \u20BD`);
-            void this.plugin.saveAll();
-          }),
+      .setDesc(t('В рублях, целое число от 0 до 10 000'))
+      .addText((tx) =>
+        tx.setValue(String(s.consultationCost)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.consultationCost = Math.min(10000, Math.max(0, n));
+          void this.plugin.saveAll();
+        }),
       );
 
-    const durWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
-    const durValue = durWrap.createEl('span', {
-      cls: 'pcrm-slider-value',
-      text: `${s.consultationDuration} ${t('мин')}`,
-    });
-    new Setting(durWrap)
+    new Setting(containerEl)
       .setName(t('Время консультации'))
-      .setDesc(t('От 15 до 180 минут с шагом 5 минут'))
-      .addSlider((sl) =>
-        sl.setLimits(15, 180, 5)
-          .setValue(s.consultationDuration)
-          .setDynamicTooltip()
-          .onChange((v) => {
-            s.consultationDuration = v;
-            durValue.setText(`${v} ${t('мин')}`);
-            void this.plugin.saveAll();
-          }),
+      .setDesc(t('Минуты, от 15 до 180'))
+      .addText((tx) =>
+        tx.setValue(String(s.consultationDuration)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.consultationDuration = Math.min(180, Math.max(15, n));
+          void this.plugin.saveAll();
+        }),
       );
 
   }
@@ -402,6 +429,11 @@ export class PcrmSettingTab extends PluginSettingTab {
     const s = this.plugin.settings;
 
     // ---------- Папки ----------
+
+    containerEl.createEl('div', {
+      cls: 'pcrm-settings-note',
+      text: t('Имена используются при создании структуры (кнопка «Создать структуру» ниже). Существующие папки на диске не переименовываются'),
+    });
 
     // Четвёртый элемент — признак подпапки: строка сдвигается и
     // подчёркивается линией, чтобы было видно, к какой папке она относится.
@@ -502,10 +534,18 @@ export class PcrmSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(t('Перезаписать шаблоны встроенными'))
-      .setDesc(t('Заменяет файлы шаблонов актуальными встроенными версиями'))
+      .setDesc(t('Заменяет файлы шаблонов встроенными версиями; ваши правки в шаблонах будут потеряны'))
       .addButton((btn) =>
         btn.setButtonText(t('Записать')).onClick(() => {
-          void this.plugin.createTemplateFiles();
+          new ConfirmModal(
+            this.app,
+            t('Перезаписать шаблоны?'),
+            t('Файлы шаблонов будут заменены встроенными версиями; ваши правки в них будут потеряны'),
+            () => {
+              void this.plugin.createTemplateFiles();
+            },
+            t('Заменить'),
+          ).open();
         }),
       );
 
@@ -516,8 +556,24 @@ export class PcrmSettingTab extends PluginSettingTab {
 
     // ---------- Синхронизация ----------
 
+    // статус: результат последней проверки соединения и время последнего обмена
+    const statusLines: string[] = [];
+    const st = this.plugin.syncStatus;
+    if (st) statusLines.push(`${st.ok ? '✓' : '⚠'} ${st.message}`);
+    else statusLines.push(t('Соединение не проверялось'));
+    if (this.plugin.lastSyncAt > 0) {
+      const d = new Date(this.plugin.lastSyncAt);
+      const p = (n: number): string => String(n).padStart(2, '0');
+      statusLines.push(
+        `${t('Последний обмен')}: ${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`,
+      );
+    } else {
+      statusLines.push(t('Обменов ещё не было'));
+    }
+    containerEl.createEl('div', { cls: 'pcrm-sync-status', text: statusLines.join('\n') });
+
     new Setting(containerEl)
-      .setName(t('Синхронизация включена'))
+      .setName(t('Включить синхронизацию'))
       .setDesc(t('Обмен файлами с сервером по расписанию и по событиям'))
       .addToggle((tg) =>
         tg.setValue(s.syncEnabled).onChange((v) => {
@@ -526,6 +582,9 @@ export class PcrmSettingTab extends PluginSettingTab {
           if (v) this.plugin.startSyncTimer();
         }),
       );
+
+    // ---------- Подключение ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Подключение') });
 
     new Setting(containerEl)
       .setName(t('Сервис'))
@@ -581,9 +640,16 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+    // подсказка пароля зависит от выбранного сервиса
+    const passwordDesc =
+      (s.syncProvider ?? 'nextcloud') === 'nextcloud'
+        ? t('Пароль приложения Nextcloud: Настройки → Безопасность → Пароли приложений')
+        : s.syncProvider === 'yadisk'
+          ? t('Пароль приложения Яндекс ID: Безопасность → Пароли приложений → WebDAV')
+          : t('Пароль или токен доступа к WebDAV');
     new Setting(containerEl)
       .setName(t('Пароль приложения'))
-      .setDesc(t('Пароль или токен доступа к WebDAV'))
+      .setDesc(passwordDesc)
       .addText((tx) => {
         tx.setValue(s.syncPassword).onChange((v) => {
           s.syncPassword = v;
@@ -605,6 +671,18 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+    new Setting(containerEl)
+      .setName(t('Проверить соединение'))
+      .setDesc(t('Выполняет тестовый запрос к серверу'))
+      .addButton((btn) =>
+        btn.setButtonText(t('Проверить')).onClick(() => {
+          void this.plugin.testConnection().then(() => rerender());
+        }),
+      );
+
+    // ---------- Расписание ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Расписание') });
+
     const intervalWrap = containerEl.createEl('div', { cls: 'pcrm-slider-wrap' });
     const intervalValue = intervalWrap.createEl('span', {
       cls: 'pcrm-slider-value',
@@ -612,7 +690,7 @@ export class PcrmSettingTab extends PluginSettingTab {
     });
     new Setting(intervalWrap)
       .setName(t('Интервал фоновой синхронизации, минут'))
-      .setDesc(t('От 1 до 5 минут'))
+      .setDesc(t('Как часто проверять сервер'))
       .addSlider((sl) =>
         sl.setLimits(1, 5, 1)
           .setValue(s.syncIntervalMinutes)
@@ -631,7 +709,7 @@ export class PcrmSettingTab extends PluginSettingTab {
     });
     new Setting(delayWrap)
       .setName(t('Задержка первого запуска, секунд'))
-      .setDesc(t('От 3 до 60 секунд после старта Obsidian'))
+      .setDesc(t('Пауза после запуска Obsidian, чтобы обмен не мешал открытию'))
       .addSlider((sl) =>
         sl.setLimits(3, 60, 1)
           .setValue(s.syncStartDelaySeconds)
@@ -643,36 +721,36 @@ export class PcrmSettingTab extends PluginSettingTab {
           }),
       );
 
-    new Setting(containerEl)
-      .setName(t('Лимит папок синхронизации'))
-      .setDesc(t('Предохранитель обхода сервера: сколько папок максимум берётся за один обмен. От 100 до 100000'))
-      .addText((tx) =>
-        tx.setValue(String(s.syncMaxDirs)).onChange((v) => {
-          const n = Math.round(Number(v));
-          if (!Number.isFinite(n)) return;
-          s.syncMaxDirs = Math.min(100000, Math.max(100, n));
-          void this.plugin.saveAll();
-        }),
-      );
+    // ---------- Удаления ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Удаления') });
 
     new Setting(containerEl)
-      .setName(t('Синхронизировать удаления'))
-      .setDesc(t('Удаление на одной стороне приводит к удалению на другой; свежие правки защищены'))
+      .setName(t('Удалять файлы на другой стороне'))
+      .setDesc(t('Удалите файл в хранилище — он удалится и на сервере (и наоборот); свежие правки после последнего обмена защищены'))
       .addToggle((tg) =>
         tg.setValue(s.syncTwoWayDelete).onChange((v) => {
-          s.syncTwoWayDelete = v;
-          void this.plugin.saveAll();
+          if (!v) {
+            // выключение — без подтверждений
+            s.syncTwoWayDelete = false;
+            void this.plugin.saveAll();
+            return;
+          }
+          tg.setValue(false);
+          new ConfirmModal(
+            this.app,
+            t('Включить удаление на другой стороне?'),
+            t('При следующем обмене файлы, удалённые на одной стороне, будут удалены и на другой. Убедитесь, что есть резервная копия'),
+            () => {
+              s.syncTwoWayDelete = true;
+              void this.plugin.saveAll();
+            },
+            t('Включить'),
+          ).open();
         }),
       );
 
-    new Setting(containerEl)
-      .setName(t('Проверить соединение'))
-      .setDesc(t('Выполняет тестовый запрос к серверу'))
-      .addButton((btn) =>
-        btn.setButtonText(t('Проверить')).onClick(() => {
-          void this.plugin.testConnection();
-        }),
-      );
+    // ---------- Действия ----------
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Действия') });
 
     new Setting(containerEl)
       .setName(t('Синхронизировать сейчас'))
@@ -685,30 +763,71 @@ export class PcrmSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(t('Загрузить с сервера'))
-      .setDesc(t('Односторонний обмен: сервер перезаписывает локальные файлы'))
+      .setDesc(t('Заменяет локальные файлы версиями с сервера; правки, не выгруженные на сервер, будут потеряны'))
       .addButton((btn) =>
         btn.setButtonText(t('Загрузить')).onClick(() => {
-          void this.plugin.syncFromServer();
+          new ConfirmModal(
+            this.app,
+            t('Загрузить с сервера?'),
+            t('Версии с сервера перезапишут локальные файлы; правки, не выгруженные на сервер, будут потеряны'),
+            () => {
+              void this.plugin.syncFromServer();
+            },
+            t('Загрузить'),
+          ).open();
         }),
       );
 
     new Setting(containerEl)
       .setName(t('Выгрузить на сервер'))
-      .setDesc(t('Односторонний обмен: локальные файлы перезаписывают сервер'))
+      .setDesc(t('Заменяет файлы на сервере локальными версиями; изменения на сервере будут потеряны'))
       .addButton((btn) =>
         btn.setButtonText(t('Выгрузить')).onClick(() => {
-          void this.plugin.syncToServer();
+          new ConfirmModal(
+            this.app,
+            t('Выгрузить на сервер?'),
+            t('Локальные версии перезапишут файлы на сервере; изменения на сервере будут потеряны'),
+            () => {
+              void this.plugin.syncToServer();
+            },
+            t('Выгрузить'),
+          ).open();
         }),
       );
 
-    new Setting(containerEl)
+    // ---------- Дополнительно ----------
+    const adv = containerEl.createEl('details', { cls: 'pcrm-advanced' });
+    adv.createEl('summary', { text: t('Дополнительно') });
+    const advBody = adv.createEl('div');
+
+    new Setting(advBody)
+      .setName(t('Лимит папок синхронизации'))
+      .setDesc(t('Предохранитель обхода сервера: сколько папок максимум берётся за один обмен. От 100 до 100000'))
+      .addText((tx) =>
+        tx.setValue(String(s.syncMaxDirs)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.syncMaxDirs = Math.min(100000, Math.max(100, n));
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(advBody)
       .setName(t('Сбросить журнал синхронизации'))
-      .setDesc(t('Полный обмен при следующем запуске: сравнение по содержимому'))
+      .setDesc(t('Первый обмен после сброса сравнит все файлы по содержимому; безопасно, но дольше'))
       .addButton((btn) =>
         btn.setButtonText(t('Сбросить')).onClick(() => {
-          void this.plugin.resetSyncJournal().then(() => {
-            new Notice(t('Журнал сброшен'));
-          });
+          new ConfirmModal(
+            this.app,
+            t('Сбросить журнал синхронизации?'),
+            t('Первый обмен после сброса сравнит все файлы по содержимому. Это безопасно, но может занять время'),
+            () => {
+              void this.plugin.resetSyncJournal().then(() => {
+                new Notice(t('Журнал сброшен'));
+              });
+            },
+            t('Сбросить'),
+          ).open();
         }),
       );
   }

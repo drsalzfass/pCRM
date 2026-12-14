@@ -884,3 +884,39 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
 .workspace-leaf-content[data-type='file-explorer'] .nav-folder-collapse-indicator {
   display: none;
 }
+
+.pcrm-settings-group-title {
+  font-weight: var(--font-semibold);
+  margin: 1.1em 0 0.2em;
+  color: var(--text-normal);
+}
+
+.pcrm-settings-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin-bottom: 0.6em;
+}
+
+.pcrm-sync-status {
+  white-space: pre-line;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  border-left: 2px solid var(--interactive-accent);
+  padding: 0.3em 0.75em;
+  margin-bottom: 0.75em;
+}
+
+.pcrm-advanced {
+  margin: 0.9em 0;
+}
+
+.pcrm-advanced > summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.pcrm-advanced[open] > summary {
+  margin-bottom: 0.5em;
+}
