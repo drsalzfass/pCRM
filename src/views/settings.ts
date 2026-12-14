@@ -44,6 +44,7 @@ export interface PcrmSettings {
   syncFolder: string;
   syncIntervalMinutes: number;
   syncStartDelaySeconds: number;
+  syncMaxDirs: number;
   syncTwoWayDelete: boolean;
 
   hideServiceFolders: boolean;
@@ -91,6 +92,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   syncFolder: 'ObsidianVault',
   syncIntervalMinutes: 3,
   syncStartDelaySeconds: 10,
+  syncMaxDirs: 2000,
   syncTwoWayDelete: false,
 
   hideServiceFolders: false,
@@ -548,6 +550,9 @@ export class PcrmSettingTab extends PluginSettingTab {
         .addText((tx) =>
           tx.setValue(s.syncServer).onChange((v) => {
             s.syncServer = v;
+            if (v.trim().toLowerCase().startsWith('http://')) {
+              new Notice(t('Адрес без https: пароль передаётся открытым текстом'));
+            }
             void this.plugin.saveAll();
           }),
         );
@@ -558,6 +563,9 @@ export class PcrmSettingTab extends PluginSettingTab {
         .addText((tx) =>
           tx.setValue(s.syncUrl).onChange((v) => {
             s.syncUrl = v;
+            if (v.trim().toLowerCase().startsWith('http://')) {
+              new Notice(t('Адрес без https: пароль передаётся открытым текстом'));
+            }
             void this.plugin.saveAll();
           }),
         );
@@ -633,6 +641,18 @@ export class PcrmSettingTab extends PluginSettingTab {
             delayValue.setText(`${v} ${t('сек')}`);
             void this.plugin.saveAll();
           }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Лимит папок синхронизации'))
+      .setDesc(t('Предохранитель обхода сервера: сколько папок максимум берётся за один обмен. От 100 до 100000'))
+      .addText((tx) =>
+        tx.setValue(String(s.syncMaxDirs)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.syncMaxDirs = Math.min(100000, Math.max(100, n));
+          void this.plugin.saveAll();
+        }),
       );
 
     new Setting(containerEl)

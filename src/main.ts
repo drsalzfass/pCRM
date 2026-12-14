@@ -210,6 +210,11 @@ export default class PcrmPlugin extends Plugin {
     // прежний интервал 15 мин приводится к новому диапазону 1–5 мин
     if (this.settings.syncIntervalMinutes > 5) this.settings.syncIntervalMinutes = 5;
     if (this.settings.syncIntervalMinutes < 1) this.settings.syncIntervalMinutes = 3;
+    // лимит обхода всегда зажат в допустимый диапазон; при сбое — стандартный
+    const maxDirs = Math.round(Number(this.settings.syncMaxDirs));
+    this.settings.syncMaxDirs = Number.isFinite(maxDirs)
+      ? Math.min(100000, Math.max(100, maxDirs))
+      : 2000;
     // одноразовая миграция: старый ручной адрес раскладывается на сервис и данные
     if (!this.settings.syncProvider) {
       const url = (this.settings.syncUrl ?? '').trim();
