@@ -70,6 +70,7 @@ export default class PcrmPlugin extends Plugin {
       getTagsCollapsed: () => this.tagsCollapsed,
       setTagsCollapsed: (v) => (this.tagsCollapsed = v),
       saveAll: () => this.saveAll(),
+      openTagResults: (tag) => void this.openTagResults(tag),
       registerDomEvent: (instance, type, callback, options) =>
         // Obsidian перегружает registerDomEvent под Window/Document/HTMLElement;
         // фактическое использование в проводнике — Document (аккордеон)
@@ -457,6 +458,20 @@ export default class PcrmPlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     }
     void ws.revealLeaf(leaf);
+  }
+
+  /** Открывает главную вьюху и показывает страницу «Заметки по тегу». */
+  async openTagResults(tag: string): Promise<void> {
+    const ws = this.app.workspace;
+    let leaf = ws.getLeavesOfType(VIEW_TYPE_PCRM_HOME)[0];
+    if (leaf) {
+      void ws.revealLeaf(leaf);
+    } else {
+      leaf = ws.getLeavesOfType('empty')[0] ?? ws.getLeaf('tab');
+      await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
+    }
+    const view = leaf.view;
+    if (view instanceof HomeView) await view.showTagResults(tag);
   }
 
   // ---------- Синхронизация ----------

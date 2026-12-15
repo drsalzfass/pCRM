@@ -555,6 +555,15 @@ const en: Record<string, string> = {
   'Вдовец / вдова': 'Widower / widow',
   'Привязать клиента': 'Link a client',
   'Консультация привязана к клиенту': 'Consultation linked to the client',
+  'Поиск по хранилищу': 'Search the vault',
+  'Найти': 'Search',
+  'Результаты поиска': 'Search results',
+  'Найдено: %1': 'Found: %1',
+  'Ничего не найдено': 'Nothing found',
+  'Заметки по тегу #%1': 'Notes with tag #%1',
+  'Нет заметок с этим тегом': 'No notes with this tag',
+  'Дата создания': 'Created',
+  'Введите запрос для поиска': 'Type a query to search',
 };
 
 export const DICT: Record<string, string> = en;

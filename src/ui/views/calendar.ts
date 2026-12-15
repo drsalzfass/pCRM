@@ -139,9 +139,9 @@ export class CalendarView extends ItemView {
     return f && (f as any).path === path ? (f as any) : null;
   }
 
-  /** Счёт покупок за день: каждая строка-чекбокс — слот,
-   *  закрытый чекбокс — отметка. Пустые строки шаблона считаются свободными
-   *  слотами: после создания заметки счётчик сразу «0 из 5». */
+  /** Счёт покупок за день: строка-чекбокс — слот, закрытый чекбокс — отметка.
+   *  Чекбоксы без подписи (нет текста после маркера) в расчёт не берутся:
+   *  пустые строки шаблона не попадают ни в сумму, ни в счётчик. */
   private async purchaseTasks(date: string): Promise<{ total: number; done: number }> {
     const file = this.purchaseNoteFile(date);
     if (!file) return { total: 0, done: 0 };
@@ -154,8 +154,10 @@ export class CalendarView extends ItemView {
     let total = 0;
     let done = 0;
     for (const raw of text.split('\n')) {
-      const m = raw.match(/^\s*[-*+]\s+\[([^\]]{1})\]/);
+      const m = raw.match(/^\s*[-*+]\s+\[([^\]]{1})\]\s?(.*)$/);
       if (!m) continue;
+      const body = (m[2] ?? '').trim();
+      if (!body) continue; // чекбокс без подписи — в расчёт не берём
       total++;
       if (m[1] === 'x' || m[1] === 'X') done++;
     }
@@ -167,6 +169,7 @@ export class CalendarView extends ItemView {
     const s = this.plugin.settings;
     if (!s.showPurchaseInfo) return;
     const counts = await this.purchaseTasks(date);
+    const noteExists = !!this.purchaseNoteFile(date);
     if (seq !== this.infoSeq) return;
     const label = counts.total
       ? `${t('Покупки')}: ${counts.done} ${t('из')} ${counts.total}`
@@ -174,11 +177,12 @@ export class CalendarView extends ItemView {
     info
       .createDiv({ cls: 'pcrm-cal-info-label pcrm-cal-info-purchases', text: label })
       .addEventListener('click', () => {
-        if (counts.total) {
+        // есть записи — или заметка уже создана: открываем без вопросов
+        if (counts.total || noteExists) {
           void this.plugin.openPurchaseNote(date);
           return;
         }
-        // покупок нет: сначала подтверждение, затем создание записи
+        // заметки нет: сначала подтверждение, затем создание записи
         new ConfirmModal(
           this.app,
           t('Покупки'),

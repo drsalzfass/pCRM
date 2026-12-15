@@ -168,6 +168,135 @@
   font-size: 13px;
 }
 
+
+/* ---------- Поиск по хранилищу (главная страница) ---------- */
+
+.pcrm-home-search {
+  position: relative;
+  margin-bottom: 20px;
+}
+
+.pcrm-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  /* правый отступ освобождает место под кнопку внутри поля */
+  padding: 8px 44px 8px 12px;
+  background: var(--background);
+  color: var(--text-normal);
+}
+
+.pcrm-search-input:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
+/* Иконка-лупа живёт в стилях: кнопка пустая, рисунок — инлайн-SVG
+   в background-image, цвет обводки совпадает с фоном кнопки. */
+/* Лупа встроена в поле: прозрачная иконка без собственной плашки,
+   цвет задаётся через background-color + mask (как у иконок плагина). */
+.pcrm-search-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  background-color: var(--text-faint);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20.6 20.6-4-4'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20.6 20.6-4-4'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: 18px 18px;
+  mask-size: 18px 18px;
+  transition: background-color 0.15s ease;
+}
+
+.pcrm-search-btn:hover {
+  background-color: var(--text-normal);
+}
+
+.pcrm-search-back {
+  cursor: pointer;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.pcrm-search-back:hover {
+  color: var(--text-normal);
+}
+
+.pcrm-search-title {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.pcrm-search-count {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.pcrm-search-empty {
+  color: var(--text-muted);
+  padding: 24px 0;
+}
+
+.pcrm-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pcrm-search-result {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  background: var(--background-secondary);
+}
+
+.pcrm-search-result:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-search-result-name {
+  font-weight: 600;
+}
+
+.pcrm-search-result-path {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.pcrm-search-result-snippet {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcrm-search-result-date {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.pcrm-search-mark {
+  background: rgba(140, 100, 220, 0.28);
+  border-radius: 3px;
+}
+
 /* ---------- Календарь ---------- */
 
 .pcrm-calendar {

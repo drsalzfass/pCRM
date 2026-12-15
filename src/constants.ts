@@ -1,6 +1,6 @@
 
 
-export const PLUGIN_VERSION = '1.7.1';
+export const PLUGIN_VERSION = '1.8.3';
 
 export const VIEW_TYPE_PCRM_HOME = 'pcrm-home-view';
 export const VIEW_TYPE_PCRM_CALENDAR = 'pcrm-calendar-view';

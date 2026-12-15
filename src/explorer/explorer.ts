@@ -1,7 +1,7 @@
 /** Оформление проводника: иконки и счётчики рабочих папок, аккордеон, виртуальная
  *  папка «Теги» и скрытие служебных папок кнопкой-глазом. Вынесено из main.ts
  *  без изменения логики; общается с плагином только через ExplorerHost. */
-import { App, Notice, getAllTags, setIcon } from 'obsidian';
+import { App, getAllTags, setIcon } from 'obsidian';
 import { t } from '../i18n';
 import type { PcrmSettings } from '../ui/views/settings';
 
@@ -12,6 +12,8 @@ export interface ExplorerHost {
   getTagsCollapsed(): boolean;
   setTagsCollapsed(v: boolean): void;
   saveAll(): Promise<void>;
+  /** Открывает страницу «Заметки по тегу» на главной вьюхе. */
+  openTagResults(tag: string): void;
   registerDomEvent: (
     instance: HTMLElement | Document | Window,
     type: string,
@@ -318,20 +320,7 @@ export class ExplorerModule {
       const item = list.createEl('div', { cls: 'pcrm-tags-item' });
       item.createEl('span', { cls: 'pcrm-tags-name', text: `#${name}` });
       item.createEl('span', { cls: 'pcrm-folder-count', text: String(count) });
-      item.addEventListener('click', () => {
-        const internals = (
-          this.host.app as unknown as {
-            internalPlugins?: {
-              getPluginById?: (id: string) => {
-                instance?: { openGlobalSearch?: (q: string) => void };
-              };
-            };
-          }
-        ).internalPlugins;
-        const open = internals?.getPluginById?.('global-search')?.instance?.openGlobalSearch;
-        if (open) open(`tag:#${name}`);
-        else new Notice(`tag:#${name}`);
-      });
+      item.addEventListener('click', () => this.host.openTagResults(name));
     }
     // держим плашку последним элементом прокручиваемого списка; перенос
     // только при реальном изменении порядка — наблюдатель не зациклится
