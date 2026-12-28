@@ -37,6 +37,7 @@ export interface PcrmSettings {
   folderPractice: string;
   subfolderClients: string;
   subfolderConsultations: string;
+  subfolderReflection: string;
   folderProjects: string;
   folderEncyclopedia: string;
   folderJournal: string;
@@ -53,6 +54,21 @@ export interface PcrmSettings {
   templateConsultation: string;
   templateDaily: string;
   templatePurchases: string;
+  templateReflection: string;
+  templateEncyclopedia: string;
+  templateBook: string;
+  /** Источник поиска книг. */
+  librarySource: 'both' | 'openlibrary' | 'calibre';
+  /** Адрес Calibre-Web для OPDS. */
+  libraryUrl: string;
+  /** Логин Calibre-Web. */
+  libraryUser: string;
+  /** Пароль Calibre-Web. */
+  libraryPassword: string;
+  /** Скачивать обложки найденных книг. */
+  libraryDownloadCovers: boolean;
+  /** Скачивать файлы книг в служебную папку. */
+  libraryDownloadFiles: boolean;
 
   consultationCost: number;
   consultationDuration: number;
@@ -88,6 +104,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   folderPractice: 'Практика',
   subfolderClients: 'Клиенты',
   subfolderConsultations: 'Консультации',
+  subfolderReflection: 'Рефлексия',
   folderProjects: 'Проекты',
   folderEncyclopedia: 'Энциклопедия',
   folderJournal: 'Ежедневник',
@@ -104,6 +121,15 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   templateConsultation: '_ШАБЛОНЫ/Консультация.md',
   templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
   templatePurchases: '_ШАБЛОНЫ/Покупки.md',
+  templateReflection: '_ШАБЛОНЫ/Рефлексия.md',
+  templateEncyclopedia: '_ШАБЛОНЫ/Энциклопедия.md',
+  templateBook: '_ШАБЛОНЫ/Книга.md',
+  librarySource: 'both',
+  libraryUrl: '',
+  libraryUser: '',
+  libraryPassword: '',
+  libraryDownloadCovers: true,
+  libraryDownloadFiles: true,
 
   consultationCost: 3000,
   consultationDuration: 50,
@@ -135,6 +161,7 @@ export function languageFolderNames(
   | 'folderPractice'
   | 'subfolderClients'
   | 'subfolderConsultations'
+  | 'subfolderReflection'
   | 'folderProjects'
   | 'folderEncyclopedia'
   | 'folderJournal'
@@ -150,12 +177,16 @@ export function languageFolderNames(
   | 'templateConsultation'
   | 'templateDaily'
   | 'templatePurchases'
+  | 'templateReflection'
+  | 'templateBook'
+  | 'templateEncyclopedia'
 > {
   if (lang === 'en') {
     return {
       folderPractice: 'Practice',
       subfolderClients: 'Clients',
       subfolderConsultations: 'Consultations',
+      subfolderReflection: 'Reflection',
       folderProjects: 'Projects',
       folderEncyclopedia: 'Encyclopedia',
       folderJournal: 'Journal',
@@ -171,12 +202,16 @@ export function languageFolderNames(
       templateConsultation: '_TEMPLATES/Consultation.md',
       templateDaily: '_TEMPLATES/Journal.md',
       templatePurchases: '_TEMPLATES/Purchases.md',
+      templateReflection: '_TEMPLATES/Reflection.md',
+      templateEncyclopedia: '_TEMPLATES/Encyclopedia.md',
+      templateBook: '_TEMPLATES/Book.md',
     };
   }
   return {
     folderPractice: 'Практика',
     subfolderClients: 'Клиенты',
     subfolderConsultations: 'Консультации',
+    subfolderReflection: 'Рефлексия',
     folderProjects: 'Проекты',
     folderEncyclopedia: 'Энциклопедия',
     folderJournal: 'Ежедневник',
@@ -192,6 +227,9 @@ export function languageFolderNames(
     templateConsultation: '_ШАБЛОНЫ/Консультация.md',
     templateDaily: '_ШАБЛОНЫ/Ежедневник.md',
     templatePurchases: '_ШАБЛОНЫ/Покупки.md',
+    templateReflection: '_ШАБЛОНЫ/Рефлексия.md',
+    templateEncyclopedia: '_ШАБЛОНЫ/Энциклопедия.md',
+    templateBook: '_ШАБЛОНЫ/Книга.md',
   };
 }
 
@@ -240,6 +278,12 @@ export class PcrmSettingTab extends PluginSettingTab {
         render: (el, rerender) => this.renderTemplates(el, rerender),
       },
       {
+        id: 'library',
+        title: t('Настройка библиотеки'),
+        desc: t('Поиск книг, источники и загрузка обложек'),
+        render: (el, rerender) => this.renderLibrary(el, rerender),
+      },
+      {
         id: 'sync',
         title: t('Настройка синхронизации'),
         desc: t('Подключение к серверу и параметры синхронизации'),
@@ -274,6 +318,7 @@ export class PcrmSettingTab extends PluginSettingTab {
             folderPractice: s.folderPractice,
             subfolderClients: s.subfolderClients,
             subfolderConsultations: s.subfolderConsultations,
+            subfolderReflection: s.subfolderReflection,
             folderProjects: s.folderProjects,
             folderEncyclopedia: s.folderEncyclopedia,
             folderJournal: s.folderJournal,
@@ -289,6 +334,9 @@ export class PcrmSettingTab extends PluginSettingTab {
             templateConsultation: s.templateConsultation,
             templateDaily: s.templateDaily,
             templatePurchases: s.templatePurchases,
+            templateReflection: s.templateReflection,
+            templateEncyclopedia: s.templateEncyclopedia,
+            templateBook: s.templateBook,
           };
           s.language = next;
           setLanguage(next);
@@ -314,6 +362,7 @@ export class PcrmSettingTab extends PluginSettingTab {
             pushPair(s.folderPractice, to.folderPractice);
             pushPair(s.subfolderClients, to.subfolderClients);
             pushPair(s.subfolderConsultations, to.subfolderConsultations);
+            pushPair(s.subfolderReflection, to.subfolderReflection);
             pushPair(s.folderProjects, to.folderProjects);
             pushPair(s.folderEncyclopedia, to.folderEncyclopedia);
             pushPair(s.folderJournal, to.folderJournal);
@@ -329,6 +378,9 @@ export class PcrmSettingTab extends PluginSettingTab {
             pushPair(s.templateConsultation, to.templateConsultation);
             pushPair(s.templateDaily, to.templateDaily);
             pushPair(s.templatePurchases, to.templatePurchases);
+            pushPair(s.templateReflection, to.templateReflection);
+            pushPair(s.templateBook, to.templateBook);
+            pushPair(s.templateEncyclopedia, to.templateEncyclopedia);
             if (pairs.length === 0) {
               applyLanguage(next);
               return;
@@ -479,6 +531,7 @@ export class PcrmSettingTab extends PluginSettingTab {
       ['folderPractice', 'Практика', 'Основная папка клиентов и консультаций'],
       ['subfolderClients', 'Клиенты', 'Подпапка папки «Практика»', true],
       ['subfolderConsultations', 'Консультации', 'Подпапка папки «Практика»', true],
+      ['subfolderReflection', 'Рефлексия', 'Подпапка папки «Практика»', true],
       ['folderProjects', 'Проекты', 'Рабочие проекты'],
       ['folderEncyclopedia', 'Энциклопедия', 'Справочные заметки'],
       ['folderJournal', 'Ежедневник', 'Заметки дня по датам'],
@@ -582,6 +635,36 @@ export class PcrmSettingTab extends PluginSettingTab {
         }),
       );
 
+    new Setting(containerEl)
+      .setName(t('Шаблон рефлексии'))
+      .setDesc(t('Путь к файлу шаблона рефлексии'))
+      .addText((tx) =>
+        tx.setValue(s.templateReflection).onChange((v) => {
+          s.templateReflection = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Шаблон энциклопедии'))
+      .setDesc(t('Путь к файлу шаблона энциклопедии'))
+      .addText((tx) =>
+        tx.setValue(s.templateEncyclopedia).onChange((v) => {
+          s.templateEncyclopedia = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Шаблон книги'))
+      .setDesc(t('Путь к файлу шаблона книги'))
+      .addText((tx) =>
+        tx.setValue(s.templateBook).onChange((v) => {
+          s.templateBook = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
     // ---------- Действия ----------
     containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Действия') });
 
@@ -599,6 +682,76 @@ export class PcrmSettingTab extends PluginSettingTab {
             },
             t('Заменить'),
           ).open();
+        }),
+      );
+
+  }
+
+  private renderLibrary(containerEl: HTMLElement, rerender: () => void): void {
+    const s = this.plugin.settings;
+
+    new Setting(containerEl)
+      .setName(t('Источник книг'))
+      .setDesc(t('Где искать книги'))
+      .addDropdown((dd) => {
+        dd.addOption('both', t('Оба источника'));
+        dd.addOption('openlibrary', t('Open Library'));
+        dd.addOption('calibre', t('Calibre-Web (OPDS)'));
+        dd.setValue(s.librarySource);
+        dd.onChange((v) => {
+          s.librarySource = v as PcrmSettings['librarySource'];
+          void this.plugin.saveAll();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('Адрес библиотеки'))
+      .setDesc(t('URL Calibre-Web для OPDS-поиска'))
+      .addText((tx) =>
+        tx.setValue(s.libraryUrl).onChange((v) => {
+          s.libraryUrl = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Логин'))
+      .setDesc(t('Учётная запись Calibre-Web (если требуется)'))
+      .addText((tx) =>
+        tx.setValue(s.libraryUser).onChange((v) => {
+          s.libraryUser = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Пароль'))
+      .setDesc(t('Пароль учётной записи Calibre-Web'))
+      .addText((tx) => {
+        tx.inputEl.type = 'password';
+        return tx.setValue(s.libraryPassword).onChange((v) => {
+          s.libraryPassword = v;
+          void this.plugin.saveAll();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('Скачивать обложки'))
+      .setDesc(t('Сохранять обложку книги в папку обложек'))
+      .addToggle((tg) =>
+        tg.setValue(s.libraryDownloadCovers).onChange((v) => {
+          s.libraryDownloadCovers = v;
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Скачивать файлы книг'))
+      .setDesc(t('Сохранять файл книги в служебную папку файлов'))
+      .addToggle((tg) =>
+        tg.setValue(s.libraryDownloadFiles).onChange((v) => {
+          s.libraryDownloadFiles = v;
+          void this.plugin.saveAll();
         }),
       );
 

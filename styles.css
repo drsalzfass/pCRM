@@ -194,8 +194,6 @@
 
 /* Иконка-лупа живёт в стилях: кнопка пустая, рисунок — инлайн-SVG
    в background-image, цвет обводки совпадает с фоном кнопки. */
-/* Лупа встроена в поле: прозрачная иконка без собственной плашки,
-   цвет задаётся через background-color + mask (как у иконок плагина). */
 .pcrm-search-btn {
   position: absolute;
   top: 50%;
@@ -204,16 +202,18 @@
   width: 30px;
   height: 30px;
   border: none;
+  border-radius: 6px;
   cursor: pointer;
   padding: 0;
+  /* Иконка рисуется маской: прозрачный контур, цвет — background-color */
   background-color: var(--text-faint);
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20.6 20.6-4-4'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20.6 20.6-4-4'/%3E%3C/svg%3E");
   -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
   -webkit-mask-position: center;
-  mask-position: center;
   -webkit-mask-size: 18px 18px;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20.6 20.6-4-4'/%3E%3C/svg%3E");
+  mask-repeat: no-repeat;
+  mask-position: center;
   mask-size: 18px 18px;
   transition: background-color 0.15s ease;
 }
@@ -1019,6 +1019,12 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.6'/%3E%3Ccircle cx='17' cy='20' r='1.6'/%3E%3Cpath d='M3 4h2l2.5 11h9.8l2.2-8H6.1'/%3E%3C/svg%3E");
 }
 
+/* Рефлексия — зеркальце */
+
+.pcrm-folder-icon-reflection::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='7' rx='4.5' ry='5'/%3E%3Cpath d='M12 12v8'/%3E%3Cpath d='M7 20h10'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='7' rx='4.5' ry='5'/%3E%3Cpath d='M12 12v8'/%3E%3Cpath d='M7 20h10'/%3E%3C/svg%3E");
+}
 /* Стрелка свернуть/развернуть скрыта — только в проводнике, сворачивание
    остаётся кликом по имени папки. */
 .workspace-leaf-content[data-type='file-explorer'] .nav-folder-collapse-indicator {
@@ -1104,4 +1110,261 @@ body.pcrm-hide-service-folders .pcrm-service-folder {
 
 .pcrm-link-btn:hover {
   text-decoration: underline;
+}
+
+
+/* ---------- Энциклопедия ---------- */
+
+.pcrm-enc-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.pcrm-enc-search-input {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+
+.pcrm-enc-create {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pcrm-enc-counter {
+  color: var(--text-muted);
+  font-size: 0.85em;
+  margin: 6px 0;
+}
+
+.pcrm-enc-letters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 6px;
+}
+
+.pcrm-enc-letter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.pcrm-enc-letter:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-enc-letter-char {
+  font-weight: 600;
+  font-size: 1.1em;
+}
+
+.pcrm-enc-letter-count {
+  color: var(--text-muted);
+  font-size: 0.8em;
+}
+
+.pcrm-enc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.pcrm-enc-item {
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pcrm-enc-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-enc-back {
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.pcrm-enc-empty {
+  color: var(--text-muted);
+  padding: 16px 0;
+  text-align: center;
+}
+
+
+/* ---------- Библиотека: окно поиска книг ---------- */
+
+.pcrm-lib-modal .modal-content {
+  padding: 0;
+}
+
+.pcrm-lib-search-input {
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.pcrm-lib-body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.pcrm-lib-hint,
+.pcrm-lib-status,
+.pcrm-lib-empty {
+  color: var(--text-muted);
+  padding: 12px 0;
+  text-align: center;
+}
+
+.pcrm-lib-counter {
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 4px 2px;
+}
+
+.pcrm-lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pcrm-lib-item {
+  display: flex;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.pcrm-lib-cover {
+  width: 56px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  flex-shrink: 0;
+}
+
+.pcrm-lib-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pcrm-lib-title {
+  font-weight: 600;
+}
+
+.pcrm-lib-meta,
+.pcrm-lib-source,
+.pcrm-lib-link {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pcrm-lib-source-openlibrary {
+  color: var(--text-accent);
+}
+
+.pcrm-lib-link {
+  color: var(--text-accent);
+  cursor: pointer;
+}
+
+.pcrm-lib-add {
+  margin-top: 4px;
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pcrm-lib-add:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-lib-add-done {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- Главная: план чтения ---------- */
+
+.pcrm-home-plan {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.pcrm-home-plan-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.pcrm-home-plan-counters {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.pcrm-home-plan-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pcrm-home-plan-item {
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcrm-home-plan-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pcrm-home-plan-more {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.pcrm-home-plan-find {
+  margin-top: 10px;
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pcrm-home-plan-find:hover {
+  background: var(--background-modifier-hover);
 }

@@ -78,6 +78,11 @@ export class ExplorerModule {
       cls: 'consultations',
       parent: (s) => s.folderPractice,
     },
+    {
+      get: (s) => s.subfolderReflection,
+      cls: 'reflection',
+      parent: (s) => s.folderPractice,
+    },
     { get: (s) => s.folderProjects, cls: 'projects' },
     { get: (s) => s.folderEncyclopedia, cls: 'encyclopedia' },
     { get: (s) => s.folderJournal, cls: 'journal' },

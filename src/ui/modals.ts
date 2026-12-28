@@ -10,6 +10,7 @@ import {
 } from 'obsidian';
 import { t } from '../i18n';
 import type PcrmPlugin from '../main';
+import type { BookHit } from '../library/types';
 import type { PcrmSettings } from './views/settings';
 
 /** Минимальный контракт плагина для формы консультации: форма не зависит
@@ -541,5 +542,264 @@ export class QuickClientModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+  }
+}
+
+// ---------- Энциклопедия: указатель и форма новой записи ----------
+
+import { buildIndex, EncyclopediaEntry } from '../journal/encyclopedia';
+
+export class EncyclopediaModal extends Modal {
+  private query = '';
+  private letter: string | null = null;
+  private searchEl: HTMLInputElement | null = null;
+  private body: HTMLElement | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private entries: EncyclopediaEntry[] = [];
+
+  constructor(
+    app: App,
+    private entriesProvider: () => Promise<EncyclopediaEntry[]>,
+    private onOpenEntry: (file: TFile) => void | Promise<void>,
+    private onCreate: () => void,
+  ) {
+    super(app);
+  }
+
+  async onOpen(): Promise<void> {
+    this.titleEl.setText(t('Энциклопедия'));
+    this.modalEl.addClass('pcrm-enc-modal');
+    this.entries = await this.entriesProvider();
+    const header = this.contentEl.createDiv({ cls: 'pcrm-enc-header' });
+    this.searchEl = header.createEl('input', {
+      type: 'text',
+      cls: 'pcrm-enc-search-input',
+      placeholder: t('Поиск по записям…'),
+    });
+    this.searchEl.addEventListener('input', () => {
+      this.query = this.searchEl ? this.searchEl.value : '';
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.render(), 150);
+    });
+    const createBtn = header.createDiv({ cls: 'pcrm-enc-create' });
+    createBtn.setText(t('Создать запись'));
+    createBtn.addEventListener('click', () => {
+      this.close();
+      this.onCreate();
+    });
+    this.body = this.contentEl.createDiv({ cls: 'pcrm-enc-body' });
+    this.render();
+  }
+
+  private render(): void {
+    if (!this.body) return;
+    this.body.empty();
+    const q = this.query.trim().toLowerCase();
+    const visible = q ? this.entries.filter((e) => e.title.toLowerCase().includes(q)) : this.entries;
+    if (q) {
+      const counter = this.body.createDiv({ cls: 'pcrm-enc-counter' });
+      counter.setText(t('Найдено: %1').replace('%1', String(visible.length)));
+      if (visible.length === 0) {
+        this.body.createDiv({ cls: 'pcrm-enc-empty', text: t('Ничего не найдено') });
+        return;
+      }
+      const list = this.body.createDiv({ cls: 'pcrm-enc-list' });
+      for (const e of visible.slice(0, 200)) this.addItem(list, e);
+      return;
+    }
+    if (this.letter) {
+      const back = this.body.createDiv({ cls: 'pcrm-enc-back' });
+      back.setText(`\u2190 ${t('Назад')}`);
+      back.addEventListener('click', () => {
+        this.letter = null;
+        this.render();
+      });
+    }
+    const counter = this.body.createDiv({ cls: 'pcrm-enc-counter' });
+    counter.setText(t('Записей: %1').replace('%1', String(this.entries.length)));
+    if (this.entries.length === 0) {
+      this.body.createDiv({ cls: 'pcrm-enc-empty', text: t('Ничего не найдено') });
+      return;
+    }
+    const index = buildIndex(this.entries);
+    if (this.letter) {
+      const group = index.find((g) => g.letter === this.letter);
+      if (!group || group.items.length === 0) {
+        this.letter = null;
+        this.render();
+        return;
+      }
+      const list = this.body.createDiv({ cls: 'pcrm-enc-list' });
+      for (const e of group.items) this.addItem(list, e);
+      return;
+    }
+    const grid = this.body.createDiv({ cls: 'pcrm-enc-letters' });
+    for (const group of index) {
+      const cell = grid.createDiv({ cls: 'pcrm-enc-letter' });
+      cell.createSpan({ cls: 'pcrm-enc-letter-char', text: group.letter });
+      cell.createSpan({ cls: 'pcrm-enc-letter-count', text: String(group.items.length) });
+      cell.addEventListener('click', () => {
+        this.letter = group.letter;
+        this.render();
+      });
+    }
+  }
+
+  private addItem(list: HTMLElement, e: EncyclopediaEntry): void {
+    const item = list.createDiv({ cls: 'pcrm-enc-item' });
+    item.setText(e.title);
+    item.addEventListener('click', () => {
+      this.close();
+      void this.onOpenEntry(e.file);
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    if (this.timer) clearTimeout(this.timer);
+  }
+}
+
+export class NewEncyclopediaEntryModal extends Modal {
+  private nameEl: HTMLInputElement | null = null;
+
+  constructor(
+    app: App,
+    private onSubmit: (title: string) => void | Promise<void>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Новая запись энциклопедии'));
+    const form = this.contentEl.createDiv({ cls: 'pcrm-form' });
+    this.nameEl = addTextField(form, t('Название'), '');
+    new Setting(this.contentEl)
+      .addButton((b) =>
+        b.setButtonText(t('Создать запись')).setCta().onClick(() => void this.submit()),
+      )
+      .addButton((b) => b.setButtonText(t('Отмена')).onClick(() => this.close()));
+    this.nameEl.focus();
+  }
+
+  private submit(): void {
+    const title = (this.nameEl?.value ?? '').trim();
+    if (!title) {
+      new Notice(t('Укажите название'));
+      return;
+    }
+    this.close();
+    void this.onSubmit(title);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+export class BookSearchModal extends Modal {
+  private query = '';
+  private results: BookHit[] = [];
+  private added = new Set<string>();
+  private body: HTMLElement | null = null;
+  private inputEl: HTMLInputElement | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    app: App,
+    private search: (query: string) => Promise<BookHit[]>,
+    private addToPlan: (hit: BookHit) => Promise<TFile | null>,
+  ) {
+    super(app);
+  }
+
+  async onOpen(): Promise<void> {
+    this.titleEl.setText(t('Поиск книги'));
+    this.modalEl.addClass('pcrm-lib-modal');
+    this.inputEl = this.contentEl.createEl('input', {
+      type: 'text',
+      cls: 'pcrm-lib-search-input',
+      placeholder: t('Введите запрос для поиска'),
+    });
+    this.inputEl.addEventListener('input', () => {
+      this.query = this.inputEl ? this.inputEl.value : '';
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.runSearch(), 150);
+    });
+    this.inputEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (this.timer) clearTimeout(this.timer);
+        void this.runSearch();
+      }
+    });
+    this.body = this.contentEl.createDiv({ cls: 'pcrm-lib-body' });
+    this.body.createDiv({ cls: 'pcrm-lib-hint', text: t('Введите запрос для поиска') });
+  }
+
+  private async runSearch(): Promise<void> {
+    if (!this.body) return;
+    const q = this.query.trim();
+    this.body.empty();
+    if (!q) return;
+    this.body.createDiv({ cls: 'pcrm-lib-status', text: t('Идёт поиск…') });
+    let results: BookHit[] = [];
+    try {
+      results = await this.search(q);
+    } catch (e) {
+      console.error('[pCRM] поиск книг не удался', e);
+    }
+    if (!this.body) return;
+    this.body.empty();
+    this.results = results;
+    const counter = this.body.createDiv({ cls: 'pcrm-lib-counter' });
+    counter.setText(t('Найдено: %1').replace('%1', String(results.length)));
+    if (results.length === 0) {
+      this.body.createDiv({ cls: 'pcrm-lib-empty', text: t('Ничего не найдено') });
+      return;
+    }
+    const list = this.body.createDiv({ cls: 'pcrm-lib-list' });
+    for (const hit of results.slice(0, 50)) this.addItem(list, hit);
+  }
+
+  private addItem(list: HTMLElement, hit: BookHit): void {
+    const key = hit.source + '|' + hit.title + '|' + hit.author;
+    const item = list.createDiv({ cls: 'pcrm-lib-item' });
+    if (hit.coverUrl) {
+      const img = item.createEl('img', { cls: 'pcrm-lib-cover' });
+      img.src = hit.coverUrl;
+      img.loading = 'lazy';
+      img.addEventListener('error', () => img.detach());
+    }
+    const info = item.createDiv({ cls: 'pcrm-lib-info' });
+    const title = info.createDiv({ cls: 'pcrm-lib-title', text: hit.title || t('Не указан') });
+    const meta = info.createDiv({ cls: 'pcrm-lib-meta' });
+    const author = hit.author || t('Не указан');
+    const year = hit.year ? ' · ' + hit.year : '';
+    meta.setText(t('Автор') + ': ' + author + year);
+    const src = info.createDiv({
+      cls: 'pcrm-lib-source',
+      text: hit.source === 'calibre' ? t('Calibre-Web (OPDS)') : t('Open Library'),
+    });
+    src.addClass(hit.source === 'calibre' ? 'pcrm-lib-source-calibre' : 'pcrm-lib-source-openlibrary');
+    if (hit.detailUrl) {
+      const link = info.createDiv({ cls: 'pcrm-lib-link', text: t('Открыть в Open Library') });
+      link.addEventListener('click', () => window.open(hit.detailUrl, '_blank'));
+    }
+    const btn = info.createDiv({ cls: 'pcrm-lib-add', text: t('Добавить в план') });
+    btn.addEventListener('click', () => {
+      if (this.added.has(key)) return;
+      this.added.add(key);
+      btn.setText(t('В плане'));
+      btn.addClass('pcrm-lib-add-done');
+      void this.addToPlan(hit).then(() => {
+        new Notice(t('Добавлено в план: %1').replace('%1', hit.title));
+      });
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    if (this.timer) clearTimeout(this.timer);
   }
 }

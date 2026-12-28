@@ -10,7 +10,10 @@ import { ExplorerModule } from './explorer/explorer';
 import { ClientsModule } from './clients/clients';
 import { ConsultationsModule } from './consultations/consultations';
 import { DailyNotesModule } from './journal/daily-notes';
-import { ClientPickerModal } from './ui/modals';
+import { ReflectionModule } from './journal/reflection';
+import { EncyclopediaModule } from './journal/encyclopedia';
+import { LibraryModule } from './library/books';
+import { BookSearchModal, ClientPickerModal, EncyclopediaModal, NewEncyclopediaEntryModal } from './ui/modals';
 import { StructureModule } from './vault/structure';
 
 export default class PcrmPlugin extends Plugin {
@@ -38,15 +41,21 @@ export default class PcrmPlugin extends Plugin {
   private notes!: DailyNotesModule;
   private clients!: ClientsModule;
   private consultations!: ConsultationsModule;
+  private reflection!: ReflectionModule;
+  private encyclopedia!: EncyclopediaModule;
+  library!: LibraryModule;
 
   /** Имя подпапки по текущим настройкам: Клиенты и Консультации —
    *  внутри «Практики», Лекции, Семинары и Тренинги — внутри «Обучения». */
-  sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string {
+  sub(
+    kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings' | 'reflection',
+  ): string {
     const s = this.settings;
     if (kind === 'clients') return s.subfolderClients;
     if (kind === 'consultations') return s.subfolderConsultations;
     if (kind === 'lectures') return s.subfolderLectures;
     if (kind === 'seminars') return s.subfolderSeminars;
+    if (kind === 'reflection') return s.subfolderReflection;
     return s.subfolderTrainings;
   }
 
@@ -82,6 +91,24 @@ export default class PcrmPlugin extends Plugin {
         ),
     });
     this.notes = new DailyNotesModule({
+      app: this.app,
+      settings: this.settings,
+      ensureFolder: (path) => this.ensureFolder(path),
+      scheduleSync: (delayMs) => this.scheduleSync(delayMs),
+    });
+    this.reflection = new ReflectionModule({
+      app: this.app,
+      settings: this.settings,
+      ensureFolder: (path) => this.ensureFolder(path),
+      scheduleSync: (delayMs) => this.scheduleSync(delayMs),
+    });
+    this.encyclopedia = new EncyclopediaModule({
+      app: this.app,
+      settings: this.settings,
+      ensureFolder: (path) => this.ensureFolder(path),
+      scheduleSync: (delayMs) => this.scheduleSync(delayMs),
+    });
+    this.library = new LibraryModule({
       app: this.app,
       settings: this.settings,
       ensureFolder: (path) => this.ensureFolder(path),
@@ -176,6 +203,34 @@ export default class PcrmPlugin extends Plugin {
         void this.notes.openPurchaseNote(moment().format('YYYY-MM-DD'));
       },
     });
+    this.addCommand({
+      id: 'new-reflection',
+      name: t('Новая рефлексия'),
+      callback: () => {
+        void this.openReflectionNote(moment().format('YYYY-MM-DD'));
+      },
+    });
+    this.addCommand({
+      id: 'open-encyclopedia',
+      name: t('Открыть энциклопедию'),
+      callback: () => {
+        void this.openEncyclopedia();
+      },
+    });
+    this.addCommand({
+      id: 'new-encyclopedia-entry',
+      name: t('Новая запись энциклопедии'),
+      callback: () => {
+        void this.openNewEncyclopediaEntry();
+      },
+    });
+    this.addCommand({
+      id: 'search-books',
+      name: t('Найти книгу'),
+      callback: () => {
+        void this.openBookSearch();
+      },
+    });
 
     // наблюдатели хранилища → отложенная синхронизация
     this.registerEvent(this.app.vault.on('modify', (f) => this.onVaultChanged(f)));
@@ -221,7 +276,7 @@ export default class PcrmPlugin extends Plugin {
         const d = Math.min(Math.max(this.settings.syncStartDelaySeconds, 3), 60);
         this.scheduleSync(d * 1000);
       }
-      if (this.settings.showHomeOnStart) void this.openHomePage();
+      if (this.settings.showHomeOnStart) void this.openHomeOnStart();
       // календарь открывается в правой панели сам, если включён в настройках
       if (this.settings.useCalendar) void this.activateCalendarView();
     });
@@ -318,6 +373,10 @@ export default class PcrmPlugin extends Plugin {
       | 'templateConsultation'
       | 'templateDaily'
       | 'templatePurchases'
+      | 'subfolderReflection'
+      | 'templateReflection'
+      | 'templateBook'
+      | 'templateEncyclopedia'
     >,
   ): Promise<void> {
     return this.structure.renameLanguageFolders(fromNames);
@@ -349,6 +408,35 @@ export default class PcrmPlugin extends Plugin {
 
   async openPurchaseNote(date: string): Promise<void> {
     return this.notes.openPurchaseNote(date);
+  }
+
+  /** Открывает (создаёт при отсутствии) заметку рефлексии на дату. */
+  async openReflectionNote(date: string): Promise<void> {
+    return this.reflection.openReflectionNote(date);
+  }
+
+  /** Открывает окно энциклопедии с указателем и поиском. */
+  async openEncyclopedia(): Promise<void> {
+    new EncyclopediaModal(
+      this.app,
+      () => this.encyclopedia.getEntries(),
+      (file) => this.encyclopedia.openEntry(file),
+      () => void this.openNewEncyclopediaEntry(),
+    ).open();
+  }
+
+  /** Открывает форму новой записи энциклопедии. */
+  async openNewEncyclopediaEntry(): Promise<void> {
+    new NewEncyclopediaEntryModal(this.app, (title) => this.encyclopedia.createEntry(title)).open();
+  }
+
+  /** Открывает окно поиска книг. */
+  openBookSearch(): void {
+    new BookSearchModal(
+      this.app,
+      (q) => this.library.search(q),
+      (hit) => this.library.addBookToPlan(hit),
+    ).open();
   }
 
   refreshFolderIcons(): void {
@@ -431,6 +519,69 @@ export default class PcrmPlugin extends Plugin {
     }, 300);
   }
 
+  /** Запуск с главной страницей: закрывает вкладки прошлого запуска и, если
+   *  главная не восстановилась, открывает её. Восстановление рабочей области
+   *  может завершаться уже после onLayoutReady — вкладки, появившиеся позже,
+   *  убирает повторная проверка. */
+  private openHomeOnStart(): void {
+    // Последовательность самовосстанавливающаяся: даже если восстановленная
+    // вкладка главной была закрыта вместе с прочими — openHomePage открывает
+    // её заново. Повторная проверка через 1,2 с добирает вкладки, чьё
+    // восстановление завершилось уже после onLayoutReady, и снова
+    // гарантирует открытую главную.
+    const run = (): void => {
+      try {
+        this.closeRestoredLeaves();
+        void this.openHomePage();
+      } catch (e) {
+        console.error('[PCRM] открытие главной при запуске:', e);
+      }
+    };
+    run();
+    window.setTimeout(run, 1200);
+  }
+
+  /** Закрывает вкладки прошлого запуска; при «Открывать главную страницу при
+   *  запуске» рабочая область начинается с чистого окна, где открыта только
+   *  главная. Боковые панели не трогаем. Возвращает true, если восстановленная
+   *  вкладка главной сохранилась и показана. Тип вкладки берём из сохранённого
+   *  состояния через getViewState: при старте Obsidian откладывает загрузку
+   *  вьюх восстановленных вкладок (deferred), и в момент onLayoutReady у
+   *  вкладки главной leaf.view ещё не создан — прежняя проверка по view.getType
+   *  не видела тип и закрывала вкладку главной вместе с остальными. */
+  private closeRestoredLeaves(): boolean {
+    const ws = this.app.workspace as unknown as {
+      getLeftLeaves?: () => unknown[];
+      getRightLeaves?: () => unknown[];
+      revealLeaf?: (leaf: unknown) => void;
+    };
+    const side = new Set<unknown>([
+      ...(ws.getLeftLeaves?.() ?? []),
+      ...(ws.getRightLeaves?.() ?? []),
+    ]);
+    let homeLeaf: unknown = null;
+    const stale: unknown[] = [];
+    for (const leaf of this.collectRootLeaves()) {
+      if (side.has(leaf)) continue;
+      // главную страницу не закрываем: закрываются только вкладки прошлого
+      // запуска. getViewState возвращает тип даже для вкладки с ещё
+      // не загруженной вьюхой.
+      const ls = leaf as {
+        getViewState?: () => { type?: string } | null;
+        view?: { getType?: () => string };
+      };
+      const type = ls.getViewState?.()?.type ?? ls.view?.getType?.();
+      if (type === VIEW_TYPE_PCRM_HOME) {
+        homeLeaf = leaf;
+        continue;
+      }
+      stale.push(leaf);
+    }
+    for (const leaf of stale) (leaf as { detach?: () => void }).detach?.();
+    if (homeLeaf) ws.revealLeaf?.(homeLeaf);
+    return homeLeaf !== null;
+  }
+
   /** Собирает все листы рабочей области (корневого сплита) обходом дерева. */
   private collectRootLeaves(): unknown[] {
     const root = (this.app.workspace as unknown as { rootSplit?: unknown }).rootSplit;
@@ -455,6 +606,11 @@ export default class PcrmPlugin extends Plugin {
     if (!leaf) {
       // если в рабочей области осталась пустая вкладка — открываем главную в ней
       leaf = ws.getLeavesOfType('empty')[0] ?? ws.getLeaf('tab');
+      await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
+    } else if (!(leaf.view instanceof HomeView)) {
+      // у восстановленной вкладки вьюха ещё не загружена (deferred): одного
+      // revealLeaf может не хватить, чтобы вкладка стала активной, —
+      // создаём вьюху явно через setViewState
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     }
     void ws.revealLeaf(leaf);

@@ -106,6 +106,21 @@ export class HomeView extends ItemView {
         run: () => void this.plugin.openDailyNote(moment().format('YYYY-MM-DD')),
       },
       {
+        icon: 'sparkles',
+        label: t('Рефлексия'),
+        run: () => void this.plugin.openReflectionNote(moment().format('YYYY-MM-DD')),
+      },
+      {
+        icon: 'book',
+        label: t('Энциклопедия'),
+        run: () => void this.plugin.openEncyclopedia(),
+      },
+      {
+        icon: 'library',
+        label: t('Библиотека'),
+        run: () => void this.plugin.openBookSearch(),
+      },
+      {
         icon: 'refresh-cw',
         label: t('Синхронизировать сейчас'),
         run: () => void this.plugin.syncNow(true),
@@ -146,6 +161,34 @@ export class HomeView extends ItemView {
     stats.createSpan().setText(`${t('Клиентов')}: ${clientCount}`);
     stats.createSpan().setText(`${t('Консультаций за месяц')}: ${consCount}`);
     stats.createSpan().setText(`${t('Последняя синхронизация')}: ${last}`);
+
+    // план чтения
+    const libraryPlan = this.plugin.library.collectPlan();
+    if (libraryPlan.plan + libraryPlan.reading + libraryPlan.done > 0) {
+      const planBox = root.createDiv({ cls: 'pcrm-home-plan' });
+      planBox.createDiv({ cls: 'pcrm-home-plan-title', text: t('План чтения') });
+      const counters = planBox.createDiv({ cls: 'pcrm-home-plan-counters' });
+      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('План')}: ${libraryPlan.plan}` });
+      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('Читаю')}: ${libraryPlan.reading}` });
+      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('Прочитано')}: ${libraryPlan.done}` });
+      if (libraryPlan.readingFiles.length > 0) {
+        const list = planBox.createDiv({ cls: 'pcrm-home-plan-list' });
+        for (const it of libraryPlan.readingFiles.slice(0, 5)) {
+          const row = list.createDiv({ cls: 'pcrm-home-plan-item', text: it.title });
+          row.addEventListener('click', () => {
+            void this.app.workspace.getLeaf('tab').openFile(it.file);
+          });
+        }
+        if (libraryPlan.readingFiles.length > 5) {
+          planBox.createDiv({
+            cls: 'pcrm-home-plan-more',
+            text: t('И ещё: %1').replace('%1', String(libraryPlan.readingFiles.length - 5)),
+          });
+        }
+      }
+      const findBtn = planBox.createDiv({ cls: 'pcrm-home-plan-find', text: t('Найти книгу') });
+      findBtn.addEventListener('click', () => void this.plugin.openBookSearch());
+    }
   }
 
   // ---------- Виртуальные страницы: поиск и теги ----------

@@ -5,12 +5,20 @@ import { t } from '../i18n';
 import { languageFolderNames } from '../ui/views/settings';
 import type { PcrmSettings } from '../ui/views/settings';
 import { Stamp } from '../sync/service';
-import { CLIENT_TEMPLATE, CONSULTATION_TEMPLATE, DAILY_TEMPLATE, PURCHASE_TEMPLATE } from './templates';
+import {
+  BOOK_TEMPLATE,
+  CLIENT_TEMPLATE,
+  CONSULTATION_TEMPLATE,
+  DAILY_TEMPLATE,
+  ENCYCLOPEDIA_TEMPLATE,
+  PURCHASE_TEMPLATE,
+  REFLECTION_TEMPLATE,
+} from './templates';
 
 export interface StructureHost {
   app: App;
   settings: PcrmSettings;
-  sub(kind: 'clients' | 'consultations' | 'lectures' | 'seminars' | 'trainings'): string;
+  sub(kind: 'clients' | 'consultations' | 'reflection' | 'lectures' | 'seminars' | 'trainings'): string;
   /** Журнал штампов синхронизации; мутации объекта видны плагину. */
   fileStamps: Record<string, Stamp>;
   scheduleSync(delayMs?: number): void;
@@ -31,6 +39,7 @@ export class StructureModule {
       s.folderPractice,
       `${s.folderPractice}/${this.host.sub('clients')}`,
       `${s.folderPractice}/${this.host.sub('consultations')}`,
+      `${s.folderPractice}/${this.host.sub('reflection')}`,
       s.folderProjects,
       s.folderEncyclopedia,
       s.folderJournal,
@@ -110,6 +119,10 @@ export class StructureModule {
       | 'templateConsultation'
       | 'templateDaily'
       | 'templatePurchases'
+      | 'subfolderReflection'
+      | 'templateReflection'
+      | 'templateBook'
+      | 'templateEncyclopedia'
     >,
   ): Array<[string, string]> {
     const to = languageFolderNames(this.host.settings.language);
@@ -139,6 +152,10 @@ export class StructureModule {
       `${to.folderPractice}/${to.subfolderConsultations}`,
     );
     push(
+      `${to.folderPractice}/${fromNames.subfolderReflection}`,
+      `${to.folderPractice}/${to.subfolderReflection}`,
+    );
+    push(
       `${to.folderLearning}/${fromNames.subfolderLectures}`,
       `${to.folderLearning}/${to.subfolderLectures}`,
     );
@@ -162,6 +179,9 @@ export class StructureModule {
       [fromNames.templateConsultation, to.templateConsultation],
       [fromNames.templateDaily, to.templateDaily],
       [fromNames.templatePurchases, to.templatePurchases],
+      [fromNames.templateReflection, to.templateReflection],
+      [fromNames.templateBook, to.templateBook],
+      [fromNames.templateEncyclopedia, to.templateEncyclopedia],
     ] as Array<[string, string]>) {
       const ob = o.split('/').pop() ?? '';
       const nb = n.split('/').pop() ?? '';
@@ -194,6 +214,10 @@ export class StructureModule {
       | 'templateConsultation'
       | 'templateDaily'
       | 'templatePurchases'
+      | 'subfolderReflection'
+      | 'templateReflection'
+      | 'templateBook'
+      | 'templateEncyclopedia'
     >,
   ): Promise<void> {
     let renamed = 0;
@@ -219,13 +243,16 @@ export class StructureModule {
   }
 
   /** Перезаписывает шаблоны «Клиент», «Консультация», «Ежедневник»
-   *  и «Покупки» встроенными версиями. */
+   *  «Рефлексия» и «Энциклопедия» встроенными версиями. */
   async createTemplateFiles(): Promise<void> {
     const targets: Array<[string, string]> = [
       [this.host.settings.templateClient, CLIENT_TEMPLATE],
       [this.host.settings.templateConsultation, CONSULTATION_TEMPLATE],
       [this.host.settings.templateDaily, DAILY_TEMPLATE],
       [this.host.settings.templatePurchases, PURCHASE_TEMPLATE],
+      [this.host.settings.templateReflection, REFLECTION_TEMPLATE],
+      [this.host.settings.templateBook, BOOK_TEMPLATE],
+      [this.host.settings.templateEncyclopedia, ENCYCLOPEDIA_TEMPLATE],
     ];
     let written = 0;
     for (const [path, content] of targets) {
