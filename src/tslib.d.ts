@@ -1,3 +1,4 @@
+// Временная заглушка tslib (замена официальному пакету при importHelpers).
 declare module 'tslib' {
   export function __extends(d: any, b: any): void;
   export function __assign(t: any, ...args: any[]): any;

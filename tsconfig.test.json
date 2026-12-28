@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2018",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "outDir": "test-build"
+  },
+  "include": ["test/**/*.ts", "src/vault/templates.ts", "src/library/import.ts", "src/library/types.ts", "src/obsidian.d.ts", "src/tslib.d.ts"]
+}

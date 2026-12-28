@@ -228,7 +228,7 @@ export class SyncService {
       const total =
         counts.uploaded + counts.downloaded + counts.deletedLocal + counts.deletedRemote +
         counts.conflicts;
-      console.log(
+      console.error(
         `[pCRM] обмен (${mode}): выгружено ${counts.uploaded}, скачано ${counts.downloaded}, ` +
           `удалено локально ${counts.deletedLocal}, удалено на сервере ${counts.deletedRemote}, ` +
           `конфликтов ${counts.conflicts}`,
@@ -811,7 +811,7 @@ export class SyncService {
     const limit = this.maxDirs();
     if (this.remoteCache && Date.now() - this.remoteCacheAt <= SyncService.REMOTE_CACHE_TTL) {
       const cached = Array.from(this.remoteCache.values());
-      console.log(`[pCRM] обход сервера: из кеша, файлов ${cached.length}`);
+      console.error(`[pCRM] обход сервера: из кеша, файлов ${cached.length}`);
       return { files: cached, errors: [], skippedDirs: 0, limit };
     }
     const files: RemoteEntry[] = [];
@@ -844,7 +844,7 @@ export class SyncService {
         }
       }
     }
-    console.log(
+    console.error(
       `[pCRM] обход сервера: папок ${visited.size}, файлов ${files.length}` +
         (skippedDirs > 0 ? `, пропущено по лимиту ${limit}: ${skippedDirs}` : ''),
     );

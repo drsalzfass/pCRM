@@ -1,4 +1,4 @@
-import { Notice, Plugin, TAbstractFile, TFile, moment } from 'obsidian';
+import { Notice, Plugin, TAbstractFile, TFile, WorkspaceLeaf, moment } from 'obsidian';
 import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
 import { PcrmSettings, DEFAULT_SETTINGS, emptyEncryption, PcrmSettingTab } from './ui/views/settings';
@@ -13,7 +13,8 @@ import { DailyNotesModule } from './journal/daily-notes';
 import { ReflectionModule } from './journal/reflection';
 import { EncyclopediaModule } from './journal/encyclopedia';
 import { LibraryModule } from './library/books';
-import { BookSearchModal, ClientPickerModal, EncyclopediaModal, NewEncyclopediaEntryModal } from './ui/modals';
+import { BookImportModal, BookSearchModal, ClientPickerModal, EncyclopediaModal, NewEncyclopediaEntryModal, QuoteModal, ShelfModal, SyncReportModal } from './ui/modals';
+import { CalibreSync, type SyncHost } from './library/calibreSync';
 import { StructureModule } from './vault/structure';
 
 export default class PcrmPlugin extends Plugin {
@@ -231,6 +232,64 @@ export default class PcrmPlugin extends Plugin {
         void this.openBookSearch();
       },
     });
+    this.addCommand({
+      id: 'import-goodreads',
+      name: t('Импорт из Goodreads'),
+      callback: () => {
+        void this.openBookImport();
+      },
+    });
+    this.addCommand({
+      id: 'open-book-shelf',
+      name: t('Полка библиотеки'),
+      callback: () => {
+        this.openBookShelf();
+      },
+    });
+    this.addCommand({
+      id: 'sync-calibre-web',
+      name: t('Синхронизировать библиотеку'),
+      callback: () => {
+        void this.runCalibreSync();
+      },
+    });
+    this.addCommand({
+      id: 'add-book-quote',
+      name: t('Добавить цитату в книгу'),
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) return false;
+        const inBooks = file.path.startsWith(`${this.settings.folderBooks}/`);
+        if (!inBooks) {
+          const cache = this.app.metadataCache.getCache(file.path);
+          const cls =
+            cache?.frontmatter && typeof cache.frontmatter.cssclasses === 'string'
+              ? cache.frontmatter.cssclasses
+              : '';
+          if (!cls.includes('pcrm-book')) return false;
+        }
+        if (!checking) this.openBookQuote(file);
+        return true;
+      },
+    });
+
+    // кнопка «Добавить цитату» под разделом «Цитаты» в заметках книг
+    this.registerMarkdownPostProcessor((el: HTMLElement, ctx: { sourcePath: string }) => {
+      el.querySelectorAll('h2').forEach((h: Element) => {
+        if (h.textContent?.trim() !== t('Цитаты')) return;
+        const cache = this.app.metadataCache.getCache(ctx.sourcePath);
+        const cls =
+          cache?.frontmatter && typeof cache.frontmatter.cssclasses === 'string'
+            ? cache.frontmatter.cssclasses
+            : '';
+        if (!cls.includes('pcrm-book')) return;
+        const btn = h.createEl('button', { cls: 'pcrm-quote-add', text: t('Добавить цитату') });
+        btn.onClickEvent(() => {
+          const f = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
+          if (f instanceof TFile) this.openBookQuote(f);
+        });
+      });
+    });
 
     // наблюдатели хранилища → отложенная синхронизация
     this.registerEvent(this.app.vault.on('modify', (f) => this.onVaultChanged(f)));
@@ -269,16 +328,21 @@ export default class PcrmPlugin extends Plugin {
 
     // Папки при загрузке не создаются — только по кнопке «Создать структуру».
     this.app.workspace.onLayoutReady(() => {
-      this.explorer.init();
-      this.startSyncTimer();
-      if (this.settings.syncEnabled && this.sync.ready()) {
-        // задержка первого обмена берётся из настроек и зажимается в 3–60 с
-        const d = Math.min(Math.max(this.settings.syncStartDelaySeconds, 3), 60);
-        this.scheduleSync(d * 1000);
-      }
+      // каждый шаг защищён отдельно: исключение в инициализации проводника
+      // или синхронизации больше не обрывает открытие главной страницы
+      try { this.explorer.init(); } catch (e) { console.error('[PCRM] init проводника:', e); }
+      try { this.startSyncTimer(); } catch (e) { console.error('[PCRM] таймер синхронизации:', e); }
+      try {
+        if (this.settings.syncEnabled && this.sync.ready()) {
+          // задержка первого обмена берётся из настроек и зажимается в 3–60 с
+          const d = Math.min(Math.max(this.settings.syncStartDelaySeconds, 3), 60);
+          this.scheduleSync(d * 1000);
+        }
+      } catch (e) { console.error('[PCRM] первый обмен:', e); }
       if (this.settings.showHomeOnStart) void this.openHomeOnStart();
       // календарь открывается в правой панели сам, если включён в настройках
-      if (this.settings.useCalendar) void this.activateCalendarView();
+      try { if (this.settings.useCalendar) void this.activateCalendarView(); }
+      catch (e) { console.error('[PCRM] календарь:', e); }
     });
   }
 
@@ -364,6 +428,7 @@ export default class PcrmPlugin extends Plugin {
       | 'folderPurchases'
       | 'folderNotes'
       | 'folderBooks'
+    | 'folderBookQuotes'
       | 'folderLearning'
       | 'subfolderLectures'
       | 'subfolderSeminars'
@@ -436,6 +501,43 @@ export default class PcrmPlugin extends Plugin {
       this.app,
       (q) => this.library.search(q),
       (hit) => this.library.addBookToPlan(hit),
+    ).open();
+  }
+
+  /** Открывает окно импорта выгрузки Goodreads. */
+  openBookImport(): void {
+    new BookImportModal(this.app, (rows) => this.library.importGoodreads(rows)).open();
+  }
+
+  /** Открывает полку библиотеки: грид обложек с фильтрами. */
+  openBookShelf(): void {
+    new ShelfModal(this.app, this.library.listBooksForShelf(), (path) => {
+      void this.app.workspace.openLinkText(path, '');
+    }).open();
+  }
+
+  /** Запускает синхронизацию библиотеки с Calibre-Web и показывает отчёт. */
+  async runCalibreSync(): Promise<void> {
+    const s = this.settings;
+    const host: SyncHost = {
+      app: this.app,
+      booksFolderPath: () => this.library.booksFolderPath(),
+      getBooks: () => this.library.listBooksForShelf(),
+      librarySource: s.librarySource,
+      libraryUrl: s.libraryUrl,
+      libraryUser: s.libraryUser,
+      libraryPassword: s.libraryPassword,
+    };
+    const report = await new CalibreSync(host).run();
+    new SyncReportModal(this.app, report).open();
+  }
+
+  /** Открывает форму добавления цитаты в заметку книги. */
+  openBookQuote(file?: TFile): void {
+    const target = file ?? this.app.workspace.getActiveFile();
+    if (!target) return;
+    new QuoteModal(this.app, (quote, page, withMeeting, date, time) =>
+      void this.library.addQuote(target, quote, page, withMeeting, date, time),
     ).open();
   }
 
@@ -532,13 +634,19 @@ export default class PcrmPlugin extends Plugin {
     const run = (): void => {
       try {
         this.closeRestoredLeaves();
-        void this.openHomePage();
       } catch (e) {
-        console.error('[PCRM] открытие главной при запуске:', e);
+        console.error('[PCRM] очистка вкладок прошлого запуска:', e);
       }
+      // openHomePage — async-функция: синхронный try/catch её ошибок не ловит,
+      // сбой превращается в необработанный rejection («No tab group found»
+      // выбрасывает getLeaf в момент onLayoutReady). Перехватываем явно.
+      void this.openHomePage().catch((e) => {
+        console.error('[PCRM] открытие главной при запуске:', e);
+      });
     };
     run();
     window.setTimeout(run, 1200);
+    window.setTimeout(run, 3000);
   }
 
   /** Закрывает вкладки прошлого запуска; при «Открывать главную страницу при
@@ -600,12 +708,33 @@ export default class PcrmPlugin extends Plugin {
     return leaves;
   }
 
+  /** Берёт пустую вкладку или создаёт новую. В момент onLayoutReady группы
+   *  вкладок воркспейса могут быть ещё не собраны: getLeaf бросает
+   *  «No tab group found» — повторяем с растущими паузами до ~2 с.
+   *  Возвращает null, если так и не удалось (воркспейс всегда пуст?). */
+  private async acquireRootLeaf(): Promise<WorkspaceLeaf | null> {
+    const ws = this.app.workspace;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const empty = ws.getLeavesOfType('empty')[0];
+        if (empty) return empty;
+        return ws.getLeaf('tab');
+      } catch (e) {
+        console.error(`[PCRM] группа вкладок не готова, попытка ${attempt + 1}:`, e);
+        await new Promise((r) => window.setTimeout(r, 50 * (attempt + 1)));
+      }
+    }
+    return null;
+  }
+
   async openHomePage(): Promise<void> {
     const ws = this.app.workspace;
     let leaf = ws.getLeavesOfType(VIEW_TYPE_PCRM_HOME)[0];
     if (!leaf) {
       // если в рабочей области осталась пустая вкладка — открываем главную в ней
-      leaf = ws.getLeavesOfType('empty')[0] ?? ws.getLeaf('tab');
+      const acquired = await this.acquireRootLeaf();
+      if (!acquired) return;
+      leaf = acquired;
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     } else if (!(leaf.view instanceof HomeView)) {
       // у восстановленной вкладки вьюха ещё не загружена (deferred): одного
@@ -623,7 +752,9 @@ export default class PcrmPlugin extends Plugin {
     if (leaf) {
       void ws.revealLeaf(leaf);
     } else {
-      leaf = ws.getLeavesOfType('empty')[0] ?? ws.getLeaf('tab');
+      const acquired = await this.acquireRootLeaf();
+      if (!acquired) return;
+      leaf = acquired;
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_HOME, active: true });
     }
     const view = leaf.view;

@@ -57,8 +57,10 @@ export interface PcrmSettings {
   templateReflection: string;
   templateEncyclopedia: string;
   templateBook: string;
+  /** Подпапка встреч по цитатам внутри папки книг. */
+  folderBookQuotes: string;
   /** Источник поиска книг. */
-  librarySource: 'both' | 'openlibrary' | 'calibre';
+  librarySource: 'both' | 'all' | 'openlibrary' | 'calibre' | 'google' | 'litres';
   /** Адрес Calibre-Web для OPDS. */
   libraryUrl: string;
   /** Логин Calibre-Web. */
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   folderPurchases: 'Покупки',
   folderNotes: 'Заметки',
   folderBooks: 'Книги',
+  folderBookQuotes: 'Встречи по цитатам',
   folderLearning: 'Обучение',
   subfolderLectures: 'Лекции',
   subfolderSeminars: 'Семинары',
@@ -124,7 +127,7 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
   templateReflection: '_ШАБЛОНЫ/Рефлексия.md',
   templateEncyclopedia: '_ШАБЛОНЫ/Энциклопедия.md',
   templateBook: '_ШАБЛОНЫ/Книга.md',
-  librarySource: 'both',
+  librarySource: 'all',
   libraryUrl: '',
   libraryUser: '',
   libraryPassword: '',
@@ -168,6 +171,7 @@ export function languageFolderNames(
   | 'folderPurchases'
   | 'folderNotes'
   | 'folderBooks'
+  | 'folderBookQuotes'
   | 'folderLearning'
   | 'subfolderLectures'
   | 'subfolderSeminars'
@@ -193,6 +197,7 @@ export function languageFolderNames(
       folderPurchases: 'Purchases',
       folderNotes: 'Notes',
       folderBooks: 'Books',
+      folderBookQuotes: 'Quote meetings',
       folderLearning: 'Learning',
       subfolderLectures: 'Lectures',
       subfolderSeminars: 'Seminars',
@@ -218,6 +223,7 @@ export function languageFolderNames(
     folderPurchases: 'Покупки',
     folderNotes: 'Заметки',
     folderBooks: 'Книги',
+    folderBookQuotes: 'Встречи по цитатам',
     folderLearning: 'Обучение',
     subfolderLectures: 'Лекции',
     subfolderSeminars: 'Семинары',
@@ -337,6 +343,7 @@ export class PcrmSettingTab extends PluginSettingTab {
             templateReflection: s.templateReflection,
             templateEncyclopedia: s.templateEncyclopedia,
             templateBook: s.templateBook,
+            folderBookQuotes: s.folderBookQuotes,
           };
           s.language = next;
           setLanguage(next);
@@ -369,6 +376,7 @@ export class PcrmSettingTab extends PluginSettingTab {
             pushPair(s.folderPurchases, to.folderPurchases);
             pushPair(s.folderNotes, to.folderNotes);
             pushPair(s.folderBooks, to.folderBooks);
+            pushPair(s.folderBookQuotes, to.folderBookQuotes);
             pushPair(s.folderLearning, to.folderLearning);
             pushPair(s.subfolderLectures, to.subfolderLectures);
             pushPair(s.subfolderSeminars, to.subfolderSeminars);
@@ -694,9 +702,11 @@ export class PcrmSettingTab extends PluginSettingTab {
       .setName(t('Источник книг'))
       .setDesc(t('Где искать книги'))
       .addDropdown((dd) => {
-        dd.addOption('both', t('Оба источника'));
+        dd.addOption('all', t('Все источники'));
         dd.addOption('openlibrary', t('Open Library'));
         dd.addOption('calibre', t('Calibre-Web (OPDS)'));
+        dd.addOption('google', t('Google Books'));
+        dd.addOption('litres', t('ЛитРес'));
         dd.setValue(s.librarySource);
         dd.onChange((v) => {
           s.librarySource = v as PcrmSettings['librarySource'];
@@ -734,6 +744,33 @@ export class PcrmSettingTab extends PluginSettingTab {
           void this.plugin.saveAll();
         });
       });
+
+    new Setting(containerEl)
+      .setName(t('Импорт из Goodreads'))
+      .setDesc(t('Создать заметки книг из CSV-выгрузки'))
+      .addButton((bt) =>
+        bt.setButtonText(t('Импортировать')).onClick(() => {
+          this.plugin.openBookImport();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Полка'))
+      .setDesc(t('Сетка обложек с фильтрами по статусу, автору и тегам'))
+      .addButton((bt) =>
+        bt.setButtonText(t('Открыть полку')).onClick(() => {
+          this.plugin.openBookShelf();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Синхронизация с Calibre-Web'))
+      .setDesc(t('Забрать серии и теги, отметить прочитанное на сервере'))
+      .addButton((bt) =>
+        bt.setButtonText(t('Запустить синхронизацию')).onClick(() => {
+          void this.plugin.runCalibreSync();
+        }),
+      );
 
     new Setting(containerEl)
       .setName(t('Скачивать обложки'))

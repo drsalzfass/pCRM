@@ -89,7 +89,8 @@ export class CalendarView extends ItemView {
    *  Ежедневника или консультации. Посторонние файлы игнорируются. */
   private scheduleRedraw(path: string): void {
     const s = this.plugin.settings;
-    const prefixes = [s.folderJournal, s.folderPurchases, `${s.folderPractice}/${this.plugin.sub('consultations')}`].map(
+    const qm = s.folderBooks && s.folderBookQuotes ? `${s.folderBooks}/${s.folderBookQuotes}` : '';
+    const prefixes = [s.folderJournal, s.folderPurchases, `${s.folderPractice}/${this.plugin.sub('consultations')}`, qm].map(
       (p) => (p.endsWith('/') ? p : p + '/'),
     );
     if (!prefixes.some((p) => path.startsWith(p))) return;
@@ -221,10 +222,15 @@ export class CalendarView extends ItemView {
     const map = new Map<string, CalendarItem[]>();
     const folder = `${this.plugin.settings.folderPractice}/${this.plugin.sub('consultations')}`;
     const prefix = folder + '/';
+    const sq = this.plugin.settings;
+    const qmPrefix =
+      sq.folderBooks && sq.folderBookQuotes
+        ? `${sq.folderBooks}/${sq.folderBookQuotes}/`
+        : '';
     const monthPrefix = `${this.year}-${('0' + (this.month + 1)).slice(-2)}-`;
     const files = this.app.vault
       .getMarkdownFiles()
-      .filter((f) => f.path.startsWith(prefix));
+      .filter((f) => f.path.startsWith(prefix) || (qmPrefix !== '' && f.path.startsWith(qmPrefix)));
 
     for (const file of files) {
       let date = '';

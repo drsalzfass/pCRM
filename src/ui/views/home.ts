@@ -27,6 +27,8 @@ export class HomeView extends ItemView {
   private opened = false;
   /** Тег, страница которого должна открыться первой (вместо приветствия). */
   private pendingTag: string | null = null;
+  /** Активный фильтр списка плана чтения; null — показывается «читаю». */
+  private planFilter: 'план' | 'читаю' | 'прочитано' | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) {
     super(leaf);
@@ -65,45 +67,17 @@ export class HomeView extends ItemView {
     // строка поиска — в начале страницы
     this.renderSearchBar(root);
 
-    const h = moment().hour();
-    const greeting =
-      h < 12 ? t('Доброе утро') : h < 18 ? t('Добрый день') : t('Добрый вечер');
-    root.createDiv({ cls: 'pcrm-home-greeting', text: greeting });
-    root.createDiv({
-      cls: 'pcrm-home-sub',
-      text: t('Частная практика — всё в одном месте'),
-    });
 
     const actions = [
+      {
+        icon: 'user-plus',
+        label: t('Новый клиент'),
+        run: () => void this.plugin.createNewClient(),
+      },
       {
         icon: 'file-plus',
         label: t('Новая консультация'),
         run: () => void this.plugin.createConsultation(),
-      },
-      {
-        icon: 'users',
-        label: t('Клиенты'),
-        run: () =>
-          new ClientPickerModal(this.app, this.plugin, (file) => {
-            const leaf = this.app.workspace.getLeaf('tab');
-            if (leaf) void leaf.openFile(file);
-          }).open(),
-      },
-      {
-        icon: 'calendar',
-        label: t('Календарь'),
-        run: () => {
-          if (!this.plugin.settings.useCalendar) {
-            new Notice(t('Календарь отключён в настройках'));
-            return;
-          }
-          void this.plugin.activateCalendarView();
-        },
-      },
-      {
-        icon: 'notebook-pen',
-        label: t('Ежедневник'),
-        run: () => void this.plugin.openDailyNote(moment().format('YYYY-MM-DD')),
       },
       {
         icon: 'sparkles',
@@ -118,11 +92,11 @@ export class HomeView extends ItemView {
       {
         icon: 'library',
         label: t('Библиотека'),
-        run: () => void this.plugin.openBookSearch(),
+        run: () => void this.plugin.openBookShelf(),
       },
       {
         icon: 'refresh-cw',
-        label: t('Синхронизировать сейчас'),
+        label: t('Синхронизировать'),
         run: () => void this.plugin.syncNow(true),
       },
     ];
@@ -168,26 +142,89 @@ export class HomeView extends ItemView {
       const planBox = root.createDiv({ cls: 'pcrm-home-plan' });
       planBox.createDiv({ cls: 'pcrm-home-plan-title', text: t('План чтения') });
       const counters = planBox.createDiv({ cls: 'pcrm-home-plan-counters' });
-      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('План')}: ${libraryPlan.plan}` });
-      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('Читаю')}: ${libraryPlan.reading}` });
-      counters.createSpan({ cls: 'pcrm-home-plan-counter', text: `${t('Прочитано')}: ${libraryPlan.done}` });
-      if (libraryPlan.readingFiles.length > 0) {
+      const counter = (
+        n: number,
+        label: string,
+        filter: 'план' | 'читаю' | 'прочитано',
+      ): void => {
+        const active =
+          this.planFilter === filter ? ' pcrm-home-plan-counter-active' : '';
+        const c = counters.createSpan({
+          cls: 'pcrm-home-plan-counter' + active,
+          text: `${label}: ${n}`,
+        });
+        c.addEventListener('click', () => {
+          this.planFilter = this.planFilter === filter ? null : filter;
+          void this.render();
+        });
+      };
+      counter(libraryPlan.plan, t('План'), 'план');
+      counter(libraryPlan.reading, t('Читаю'), 'читаю');
+      counter(libraryPlan.done, t('Прочитано'), 'прочитано');
+      const items =
+        this.planFilter === 'план'
+          ? libraryPlan.planFiles
+          : this.planFilter === 'прочитано'
+            ? libraryPlan.doneFiles
+            : libraryPlan.readingFiles;
+      if (items.length > 0) {
         const list = planBox.createDiv({ cls: 'pcrm-home-plan-list' });
-        for (const it of libraryPlan.readingFiles.slice(0, 5)) {
-          const row = list.createDiv({ cls: 'pcrm-home-plan-item', text: it.title });
+        for (const it of items.slice(0, 5)) {
+          const row = list.createDiv({ cls: 'pcrm-home-plan-item' });
+          row.createDiv({ cls: 'pcrm-home-plan-item-title', text: it.title });
+          const pct = Math.max(0, Math.min(100, it.progress));
+          if (pct > 0) {
+            const prog = row.createDiv({ cls: 'pcrm-home-plan-progress' });
+            const fill = prog
+              .createDiv({ cls: 'pcrm-home-plan-bar' })
+              .createDiv({ cls: 'pcrm-home-plan-bar-fill' });
+            fill.setAttribute('style', 'width: ' + pct + '%');
+            prog.createSpan({ cls: 'pcrm-home-plan-pct', text: pct + '%' });
+          }
           row.addEventListener('click', () => {
             void this.app.workspace.getLeaf('tab').openFile(it.file);
           });
         }
-        if (libraryPlan.readingFiles.length > 5) {
+        if (items.length > 5) {
           planBox.createDiv({
             cls: 'pcrm-home-plan-more',
-            text: t('И ещё: %1').replace('%1', String(libraryPlan.readingFiles.length - 5)),
+            text: t('И ещё: %1').replace('%1', String(items.length - 5)),
           });
         }
       }
       const findBtn = planBox.createDiv({ cls: 'pcrm-home-plan-find', text: t('Найти книгу') });
       findBtn.addEventListener('click', () => void this.plugin.openBookSearch());
+    }
+
+    // статистика чтения по месяцам
+    this.renderReadStats(root);
+  }
+
+  /** Виджет «Статистика чтения»: столбики книг, прочитанных за каждый
+   *  из последних 12 месяцев. Пустой виджет не отрисовывается. */
+  private renderReadStats(root: HTMLElement): void {
+    const months = this.plugin.library.collectReadStats();
+    const total = months.reduce((s, m) => s + m.count, 0);
+    if (total === 0) return;
+    const box = root.createDiv({ cls: 'pcrm-home-rstats' });
+    box.createDiv({ cls: 'pcrm-home-rstats-title', text: t('Статистика чтения') });
+    const narrow = root.offsetWidth > 0 && root.offsetWidth < 500;
+    const shown = narrow ? months.slice(-6) : months;
+    const max = Math.max(...shown.map((m) => m.count), 1);
+    const chart = box.createDiv({ cls: 'pcrm-home-rstats-chart' });
+    for (const m of shown) {
+      const col = chart.createDiv({ cls: 'pcrm-home-rstats-col' });
+      const pct = Math.round((m.count / max) * 100);
+      col.createDiv({
+        cls: 'pcrm-home-rstats-num',
+        text: m.count > 0 ? String(m.count) : '',
+      });
+      const fill = col
+        .createDiv({ cls: 'pcrm-home-rstats-bar' })
+        .createDiv({ cls: 'pcrm-home-rstats-fill' });
+      fill.setAttribute('style', 'height: ' + pct + '%');
+      col.createDiv({ cls: 'pcrm-home-rstats-label', text: m.label });
+      if (m.count > 0) col.addClass('pcrm-home-rstats-col-hit');
     }
   }
 

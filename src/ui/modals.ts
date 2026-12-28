@@ -10,7 +10,8 @@ import {
 } from 'obsidian';
 import { t } from '../i18n';
 import type PcrmPlugin from '../main';
-import type { BookHit } from '../library/types';
+import type { BookHit, GoodreadsRow , SyncReport , ShelfBook } from '../library/types';
+import { parseGoodreadsCsv } from '../library/import';
 import type { PcrmSettings } from './views/settings';
 
 /** Минимальный контракт плагина для формы консультации: форма не зависит
@@ -777,13 +778,16 @@ export class BookSearchModal extends Modal {
     const author = hit.author || t('Не указан');
     const year = hit.year ? ' · ' + hit.year : '';
     meta.setText(t('Автор') + ': ' + author + year);
-    const src = info.createDiv({
-      cls: 'pcrm-lib-source',
-      text: hit.source === 'calibre' ? t('Calibre-Web (OPDS)') : t('Open Library'),
-    });
-    src.addClass(hit.source === 'calibre' ? 'pcrm-lib-source-calibre' : 'pcrm-lib-source-openlibrary');
+    const srcNames: Record<string, string> = {
+      openlibrary: t('Open Library'),
+      calibre: t('Calibre-Web (OPDS)'),
+      google: t('Google Books'),
+      litres: t('ЛитРес'),
+    };
+    const src = info.createDiv({ cls: 'pcrm-lib-source', text: srcNames[hit.source] || hit.source });
+    src.addClass('pcrm-lib-source-' + hit.source);
     if (hit.detailUrl) {
-      const link = info.createDiv({ cls: 'pcrm-lib-link', text: t('Открыть в Open Library') });
+      const link = info.createDiv({ cls: 'pcrm-lib-link', text: t('Открыть страницу книги') });
       link.addEventListener('click', () => window.open(hit.detailUrl, '_blank'));
     }
     const btn = info.createDiv({ cls: 'pcrm-lib-add', text: t('Добавить в план') });
@@ -801,5 +805,351 @@ export class BookSearchModal extends Modal {
   onClose(): void {
     this.contentEl.empty();
     if (this.timer) clearTimeout(this.timer);
+  }
+}
+
+
+/** Форма цитаты: текст, страница и напоминание в календаре. */
+export class QuoteModal extends Modal {
+  constructor(
+    app: App,
+    private onSubmit: (
+      quote: string,
+      page: number,
+      withMeeting: boolean,
+      date: string,
+      time: string,
+    ) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Добавить цитату'));
+    const form = this.contentEl.createDiv({ cls: 'pcrm-quote-form' });
+    let quote = '';
+    new Setting(form)
+      .setName(t('Текст цитаты'))
+      .addTextArea((area) => {
+        area.inputEl.rows = 4;
+        area.inputEl.addClass('pcrm-quote-input');
+        area.onChange((v) => {
+          quote = v;
+        });
+      });
+    let page = 0;
+    new Setting(form)
+      .setName(t('Страница'))
+      .addText((text) => {
+        text.inputEl.type = 'number';
+        text.onChange((v) => {
+          page = parseInt(v, 10) || 0;
+        });
+      });
+    let date = moment().add(1, 'day').format('YYYY-MM-DD');
+    let time = '10:00';
+    let withMeeting = true;
+    new Setting(form)
+      .setName(t('Дата напоминания'))
+      .addText((text) => {
+        text.inputEl.type = 'date';
+        text.setValue(date);
+        text.onChange((v) => {
+          date = v;
+        });
+      });
+    new Setting(form)
+      .setName(t('Время напоминания'))
+      .addText((text) => {
+        text.inputEl.type = 'time';
+        text.setValue(time);
+        text.onChange((v) => {
+          time = v;
+        });
+      });
+    new Setting(form)
+      .setName(t('Напомнить в календаре'))
+      .addToggle((tg) => {
+        tg.setValue(withMeeting);
+        tg.onChange((v) => {
+          withMeeting = v;
+        });
+      });
+    new Setting(form)
+      .addButton((btn) =>
+        btn.setButtonText(t('Сохранить')).setCta().onClick(() => {
+          const q = quote.trim();
+          if (!q) {
+            new Notice(t('Цитата не может быть пустой'));
+            return;
+          }
+          if (withMeeting && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            new Notice(t('Поля даты заполнены неверно'));
+            return;
+          }
+          this.close();
+          this.onSubmit(q, page, withMeeting, date, time);
+        }),
+      )
+      .addButton((btn) => btn.setButtonText(t('Отмена')).onClick(() => this.close()));
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/** Импорт выгрузки Goodreads: выбор CSV-файла или вставка текста, предпросмотр по полкам. */
+export class BookImportModal extends Modal {
+  private busy = false;
+
+  constructor(
+    app: App,
+    private doImport: (rows: GoodreadsRow[]) => Promise<number>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Импорт из Goodreads'));
+    this.modalEl.addClass('pcrm-import-modal');
+    const wrap = this.contentEl.createDiv({ cls: 'pcrm-import' });
+
+    const fileRow = wrap.createDiv({ cls: 'pcrm-import-file' });
+    fileRow.createDiv({ cls: 'pcrm-import-label', text: t('Выберите CSV-файл выгрузки') });
+    const input = fileRow.createEl('input', { cls: 'pcrm-import-file-input' });
+    input.type = 'file';
+    input.accept = '.csv,text/csv';
+
+    const paste = wrap.createDiv({ cls: 'pcrm-import-paste' });
+    paste.createDiv({ cls: 'pcrm-import-label', text: t('Или вставьте содержимое выгрузки') });
+    const area = paste.createEl('textarea', { cls: 'pcrm-import-text' });
+    area.rows = 6;
+
+    const status = wrap.createDiv({ cls: 'pcrm-import-status' });
+    const prev = wrap.createDiv({ cls: 'pcrm-import-preview' });
+    const actions = wrap.createDiv({ cls: 'pcrm-import-actions' });
+    const parseBtn = actions.createDiv({ cls: 'pcrm-import-btn', text: t('Разобрать') });
+    const goBtn = actions.createDiv({ cls: 'pcrm-import-btn pcrm-import-go', text: t('Импортировать') });
+
+    let pending: GoodreadsRow[] = [];
+
+    const renderPreview = (rows: GoodreadsRow[]): void => {
+      prev.empty();
+      const titles: Record<string, string> = {
+        'to-read': 'план',
+        'currently-reading': 'читаю',
+        read: 'прочитано',
+      };
+      let known = 0;
+      for (const k of ['to-read', 'currently-reading', 'read']) {
+        const n = rows.filter((r) => r.shelf === k).length;
+        if (!n) continue;
+        known += n;
+        prev.createDiv({
+          cls: 'pcrm-import-row',
+          text: t('Полка: %1').replace('%1', titles[k]) + ' — ' + n,
+        });
+      }
+      const unknown = rows.length - known;
+      if (unknown > 0) {
+        prev.createDiv({
+          cls: 'pcrm-import-row pcrm-import-unknown',
+          text: t('Пропущено строк: %1').replace('%1', String(unknown)),
+        });
+      }
+      if (!rows.length) status.setText(t('Нет данных для импорта'));
+      else status.setText(t('Найдено: %1').replace('%1', String(rows.length)));
+    };
+
+    parseBtn.addEventListener('click', () => {
+      pending = parseGoodreadsCsv(area.value);
+      renderPreview(pending);
+    });
+
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      void f.text().then((txt) => {
+        area.value = txt;
+        pending = parseGoodreadsCsv(area.value);
+        renderPreview(pending);
+      });
+    });
+
+    goBtn.addEventListener('click', () => {
+      if (this.busy) return;
+      if (!pending.length) {
+        new Notice(t('Нет данных для импорта'));
+        return;
+      }
+      this.busy = true;
+      goBtn.setText(t('Импорт…'));
+      void this.doImport(pending)
+        .then((n) => {
+          new Notice(t('Импортировано книг: %1').replace('%1', String(n)));
+          this.close();
+        })
+        .finally(() => {
+          this.busy = false;
+          goBtn.setText(t('Импортировать'));
+        });
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/** Полка библиотеки: грид обложек с фильтрами по статусу, автору и тегам.
+ *  Фильтры — кликабельные чипы; активный фильтр снимается повторным кликом. */
+export class ShelfModal extends Modal {
+  private status: string | null = null;
+  private author: string | null = null;
+  private tag: string | null = null;
+  private body: HTMLElement | null = null;
+
+  constructor(
+    app: App,
+    private books: ShelfBook[],
+    private onOpenEntry: (path: string) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Полка'));
+    this.modalEl.addClass('pcrm-lib-modal');
+    this.body = this.contentEl.createDiv({ cls: 'pcrm-shelf-filters' });
+    this.render();
+  }
+
+  private toggle(kind: 'status' | 'author' | 'tag', value: string): void {
+    if (kind === 'status') this.status = this.status === value ? null : value;
+    if (kind === 'author') this.author = this.author === value ? null : value;
+    if (kind === 'tag') this.tag = this.tag === value ? null : value;
+    this.render();
+  }
+
+  private render(): void {
+    const content = this.contentEl;
+    content.empty();
+    const authors = [...new Set(this.books.map((b) => b.author).filter(Boolean))].sort();
+    const tags = [...new Set(this.books.flatMap((b) => b.tags))].sort();
+    const filters = content.createDiv({ cls: 'pcrm-shelf-filters' });
+
+    const rowStatus = filters.createDiv({ cls: 'pcrm-chip-row' });
+    for (const st of [t('план'), t('читаю'), t('прочитано')]) {
+      const chip = rowStatus.createDiv({
+        cls: 'pcrm-chip' + (this.status === st ? ' pcrm-chip-active' : ''),
+        text: st,
+      });
+      chip.addEventListener('click', () => this.toggle('status', st));
+    }
+
+    const rowAuthors = filters.createDiv({ cls: 'pcrm-chip-row' });
+    for (const au of authors) {
+      const chip = rowAuthors.createDiv({
+        cls: 'pcrm-chip' + (this.author === au ? ' pcrm-chip-active' : ''),
+        text: au,
+      });
+      chip.addEventListener('click', () => this.toggle('author', au));
+    }
+
+    const rowTags = filters.createDiv({ cls: 'pcrm-chip-row' });
+    for (const tg of tags) {
+      const chip = rowTags.createDiv({
+        cls: 'pcrm-chip' + (this.tag === tg ? ' pcrm-chip-active' : ''),
+        text: tg,
+      });
+      chip.addEventListener('click', () => this.toggle('tag', tg));
+    }
+
+    const shown = this.books.filter(
+      (b) =>
+        (!this.status || b.status === this.status) &&
+        (!this.author || b.author === this.author) &&
+        (!this.tag || b.tags.includes(this.tag)),
+    );
+
+    content.createDiv({
+      cls: 'pcrm-shelf-count',
+      text: t('Показано: %1 из %2').replace('%1', String(shown.length)).replace('%2', String(this.books.length)),
+    });
+
+    if (shown.length === 0) {
+      const empty = content.createDiv({ cls: 'pcrm-shelf-empty', text: t('Ничего не найдено') });
+      empty.createDiv({
+        cls: 'pcrm-shelf-reset',
+        text: t('Сбросить фильтры'),
+      }).addEventListener('click', () => {
+        this.status = null;
+        this.author = null;
+        this.tag = null;
+        this.render();
+      });
+      return;
+    }
+
+    const grid = content.createDiv({ cls: 'pcrm-shelf-grid' });
+    for (const b of shown) {
+      const cell = grid.createDiv({ cls: 'pcrm-shelf-cell' });
+      cell.addEventListener('click', () => {
+        this.close();
+        this.onOpenEntry(b.path);
+      });
+      if (b.cover) {
+        const img = cell.createEl('img');
+        img.src = this.app.vault.getResourcePath(
+          this.app.vault.getAbstractFileByPath(b.cover) as TFile,
+        );
+        img.loading = 'lazy';
+        img.alt = b.title;
+      } else {
+        cell.createDiv({ cls: 'pcrm-shelf-nocover', text: b.title });
+      }
+      cell.createDiv({ cls: 'pcrm-shelf-title', text: b.title });
+      if (b.author) cell.createDiv({ cls: 'pcrm-shelf-author', text: b.author });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/** Отчёт синхронизации с Calibre-Web: счётчики по каналам. */
+export class SyncReportModal extends Modal {
+  constructor(
+    app: App,
+    private report: SyncReport,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(t('Синхронизация с Calibre-Web'));
+    this.modalEl.addClass('pcrm-lib-modal');
+    const list = this.contentEl.createDiv({ cls: 'pcrm-sync-report' });
+    const rows: Array<[string, number]> = [
+      [t('Синхронизировано книг: %1'), this.report.synced],
+      [t('Серий и коллекций: %1'), this.report.series],
+      [t('Тегов подтянуто: %1'), this.report.tags],
+      [t('Отмечено прочитанным на сервере: %1'), this.report.marked],
+    ];
+    for (const [tpl, v] of rows) {
+      list.createDiv({ cls: 'pcrm-sync-row', text: tpl.replace('%1', String(v)) });
+    }
+    if (this.report.failed > 0) {
+      list.createDiv({
+        cls: 'pcrm-sync-row pcrm-sync-failed',
+        text: t('Не удалось: %1').replace('%1', String(this.report.failed)),
+      });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
   }
 }

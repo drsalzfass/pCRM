@@ -110,6 +110,7 @@ export class StructureModule {
       | 'folderPurchases'
       | 'folderNotes'
       | 'folderBooks'
+      | 'folderBookQuotes'
       | 'folderLearning'
       | 'subfolderLectures'
       | 'subfolderSeminars'
@@ -141,6 +142,11 @@ export class StructureModule {
     push(fromNames.folderBooks, to.folderBooks);
     push(fromNames.folderLearning, to.folderLearning);
     push(fromNames.folderFiles, to.folderFiles);
+    // встречи по цитатам — внутри «Книг»
+    push(
+      `${to.folderBooks}/${fromNames.folderBookQuotes}`,
+      `${to.folderBooks}/${to.folderBookQuotes}`,
+    );
 
     // 2. подпапки — родители уже с новыми именами
     push(
@@ -205,6 +211,7 @@ export class StructureModule {
       | 'folderPurchases'
       | 'folderNotes'
       | 'folderBooks'
+      | 'folderBookQuotes'
       | 'folderLearning'
       | 'subfolderLectures'
       | 'subfolderSeminars'

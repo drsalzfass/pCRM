@@ -1,3 +1,6 @@
+// Временная заглушка типов Obsidian для офлайн-сборки.
+// Автоматически удаляется build.sh, когда установлен официальный пакет
+// obsidian (npm install). Подписи выверены по официальному obsidian.d.ts.
 declare module 'obsidian' {
   export const moment: any;
 

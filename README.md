@@ -1,236 +1,81 @@
 # pCRM
 
-A lightweight CRM for psychotherapists that lives inside your Obsidian vault:
-client cards, consultation notes, a calendar, a daily journal and two-way
-WebDAV synchronization — your data never leaves your cloud.
+Manage a private psychotherapy practice in Obsidian: clients, consultations,
+calendar, journal, WebDAV sync, and a book library with reading plans.
 
-## Why
+## What it does
 
-Therapists in private practice often keep session notes in a text editor, a
-notes app, or paper. pCRM brings the bookkeeping into Obsidian: one folder per
-practice, one file per client and per consultation, plain Markdown everywhere.
+- **Clients** — structured notes for each client with linked consultations.
+- **Consultations** — session notes tied to clients and dates.
+- **Calendar** — a monthly view of consultations and reminders.
+- **Journal** — daily notes and reflections.
+- **Encyclopedia** — a searchable knowledge base inside your vault.
+- **WebDAV sync** — two-way synchronization of your data with your own server,
+  including optional encryption of sensitive notes.
+- **Library** — search books across Open Library, Google Books and LitRes,
+  plus your own Calibre-Web server via OPDS; reading plans with progress and
+  read statistics; quotes with calendar reminders; shelf view with covers and
+  filters; CSV import from Goodreads; series and tags pulled from Calibre-Web.
 
-## Features
-
-- **Clients.** A quick form creates a client card with phone, date and place of
-  birth, gender, marital status and an "in therapy" flag. Name suggestions
-  appear as you type, duplicate names are numbered automatically.
-- **Consultations.** Date, start time, duration, fee and presenting request.
-  The presenting request is carried over from the client's most recent session
-  so you can start writing right away. Consultations are filed by year and
-  month automatically.
-- **Consultation history in the client card.** Every new consultation is
-  automatically linked in the client's card — newest first.
-- **Calendar.** A month view highlights days with consultations and free days;
-  a click on a day opens or creates that day's note.
-- **Daily journal.** Per-day notes with a task checklist and a dedicated
-  visual style.
-- **Home page.** Quick actions (new client, new consultation) and counters of
-  clients and consultations this month.
-- **Templates.** Client, consultation and daily templates are plain Markdown
-  files (default folder `_ШАБЛОНЫ`). The "Create structure" button in the
-  settings writes the built-in templates to your vault, and you can then edit
-  them freely.
-- **Synchronization.** Two-way WebDAV sync of the whole vault with your own
-  server. Nextcloud and Yandex Disk are supported out of the box.
-
-## Commands
-
-- **Open home page** — the quick-actions dashboard.
-- **New client** — create a client card.
-- **New consultation** — create a consultation note.
-- **Open calendar** — the month calendar panel.
-- **Sync now** — run the exchange immediately, without waiting for the
-  interval.
+All data stays in your vault as plain Markdown files.
 
 ## Installation
 
-### From Obsidian Community Plugins
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest release.
+2. Copy them to `<your-vault>/.obsidian/plugins/pcrm/`.
+3. Enable the plugin in Obsidian settings under **Community plugins**.
 
-Search for "pCRM" in the Community plugins tab and install it.
+## Usage
 
-### Manual
+Open the command palette and run **Open home page** to start. The home page
+gives quick access to clients, consultations, the calendar, the reading plan
+and reading statistics. Book search and the shelf are also available from the
+plugin settings and the command palette.
 
-1. Download `main.js`, `manifest.json` and `styles.css` from the latest
-   release.
-2. Put them into `<vault>/.obsidian/plugins/pcrm/`.
-3. Enable the plugin in the settings.
+### Library sources
 
-## First steps
+| Source | Notes |
+| --- | --- |
+| Open Library | Public catalog, no key required. |
+| Google Books | Public API, no key required. |
+| LitRes | Public search endpoint; may stop responding without notice. |
+| Calibre-Web | Your own server via OPDS, with optional Basic authentication. |
 
-1. Set the interface language and check the folder names in the settings —
-   every folder name is editable, and switching the language renames the
-   folders on disk, updating links inside notes.
-2. Press **Create structure** in the settings: all working folders and
-   template files are created.
-3. Add your first client with the **New client** command or from the home
-   page.
-
-## Synchronization
-
-- **Nextcloud.** Choose Nextcloud as the service and enter the cloud address
-  (for example, `https://cloud.example.com`) and your username. The WebDAV
-  endpoint (`https://…/remote.php/dav/files/USERNAME`) is generated
-  automatically. Use an app password, not your login password.
-- **Yandex Disk.** Choose Yandex Disk as the service — the address
-  (`https://webdav.yandex.ru`) is filled in automatically. You need an app
-  password created at id.yandex.ru → Security → App passwords.
-- **Other WebDAV.** Choose "Other (manual)" and enter the full WebDAV address
-  yourself.
-
-The sync covers the whole vault, excluding Obsidian service data (`.obsidian`,
-hidden files) and the plugin's own journal. Files are exchanged by a stamp
-journal; concurrent edits on two devices are resolved in favor of the newer
-version. Two-way deletion is optional; fresh edits (a file changed after the last exchange) are protected and are uploaded instead of being deleted. The settings include one-way sync buttons: "Download from server" (the server overwrites local files) and "Upload to server" (local files overwrite the server). All folder names are configurable in
-the settings, and the server container folder name is set separately.
+Set your preferred source (or **All sources**) in **Settings → pCRM → Library**.
+Calibre-Web sync pulls series and tags into book notes and marks books as read
+on the server through its service endpoint.
 
 ## Privacy
 
-Nothing leaves your machine except the files you sync to your own server. The
-plugin talks only to the WebDAV endpoint you configure — no analytics, no
-third-party services.
+The plugin runs entirely inside your Obsidian vault. Network requests are made
+only to the book sources listed above and to your own Calibre-Web or WebDAV
+servers. No telemetry, no analytics, no third-party tracking.
 
-## Data model
+## Limitations
 
-The default folder layout (every name is configurable):
+- The Calibre-Web mark-as-read feature relies on an undocumented service
+  endpoint and may fail on some server versions; failures are reported in the
+  sync window and never silently ignored.
+- The LitRes endpoint is not officially documented and may return no results.
+- Book notes are created from a template; customize it in
+  **Settings → pCRM → Templates**.
 
-```
-Практика/
-  Клиенты/           one card per client
-  Консультации/      ГГГГ/ММ/ГГГГ-ММ-ДД ЧЧ-ММ.md
-Проекты/
-Энциклопедия/
-Ежедневник/          one note per day, with a task checklist
-Заметки/
-Книги/
-Обучение/            Лекции, Семинары, Тренинги
-_ФАЙЛЫ/              attachments
-_ШАБЛОНЫ/            editable templates
-```
+## Development
 
-Client card frontmatter: `фио`, `имя`, `отчество`, `фамилия`, `дата рождения`,
-`место рождения`, `пол`, `семейное положение`, `контактный телефон`,
-`в терапии`, `создан`.
+Run the core unit tests with `npm run test` (no network needed after `npm install`).
 
-Consultation note frontmatter: `клиент`, `дата консультации`,
-`время консультации`, `длительность`, `стоимость`, `запрос`.
-
-Daily note frontmatter: `дата`, `дата создания`, `cssclasses: pcrm-daily`.
-
-# pCRM
-
-Лёгкий CRM для психотерапевта внутри вашего хранилища Obsidian: карточки
-клиентов, заметки консультаций, календарь, ежедневник и двусторонняя
-синхронизация по WebDAV — данные остаются в вашем облаке.
-
-## Зачем
-
-Частнопрактикующие психологи часто ведут записи сеансов в текстовом редакторе,
-заметках или на бумаге. pCRM переносит учёт в Obsidian: одна папка практики,
-один файл на клиента и на консультацию, везде обычный Markdown.
-
-## Возможности
-
-- **Клиенты.** Быстрая форма создаёт карточку с телефоном, датой и местом
-  рождения, полом, семейным положением и признаком «в терапии». Имена
-  подсказываются при вводе, повторяющиеся имена нумеруются автоматически.
-- **Консультации.** Дата, время начала, длительность, стоимость и запрос.
-  Запрос переносится из последней консультации клиента, чтобы можно было
-  сразу писать. Консультации автоматически раскладываются по годам и месяцам.
-- **История консультаций в карточке клиента.** Каждая новая консультация
-  автоматически попадает в список в карточке — свежие сверху.
-- **Календарь.** Панель месяца подсвечивает дни с консультациями и свободные
-  дни; клик по дню открывает или создаёт заметку дня.
-- **Ежедневник.** Заметки по датам со списком задач и отдельным оформлением.
-- **Главная страница.** Быстрые действия (новый клиент, новая консультация) и
-  счётчики клиентов и консультаций за месяц.
-- **Шаблоны.** Шаблоны клиента, консультации и ежедневника — обычные
-  Markdown-файлы (папка `_ШАБЛОНЫ`). Кнопка «Создать структуру» в настройках
-  записывает встроенные шаблоны в хранилище, дальше их можно править свободно.
-- **Синхронизация.** Двусторонний обмен всем хранилищем с вашим собственным
-  сервером по WebDAV. Nextcloud и Яндекс Диск поддерживаются из коробки.
-
-## Команды
-
-- **Открыть главную страницу** — панель быстрых действий.
-- **Новый клиент** — создать карточку клиента.
-- **Новая консультация** — создать заметку консультации.
-- **Открыть календарь** — панель календаря месяца.
-- **Синхронизировать сейчас** — запустить обмен немедленно, без ожидания
-  интервала.
-
-## Установка
-
-### Из плагинов сообщества
-
-Найдите «pCRM» на вкладке плагинов сообщества и установите.
-
-### Ручная установка
-
-1. Скачайте `main.js`, `manifest.json` и `styles.css` из последнего релиза.
-2. Положите их в `<хранилище>/.obsidian/plugins/pcrm/`.
-3. Включите плагин в настройках.
-
-## Первые шаги
-
-1. Выберите язык интерфейса и проверьте имена папок в настройках — каждое имя
-   можно изменить, а смена языка переименовывает папки на диске, обновляя
-   ссылки в заметках.
-2. Нажмите **Создать структуру** в настройках: создадутся все рабочие папки и
-   файлы шаблонов.
-3. Добавьте первого клиента командой **Новый клиент** или с главной страницы.
-
-## Синхронизация
-
-- **Nextcloud.** Выберите Nextcloud как сервис и укажите адрес облака
-  (например, `https://cloud.example.com`) и имя пользователя. WebDAV-адрес
-  (`https://…/remote.php/dav/files/ИМЯ_ПОЛЬЗОВАТЕЛЯ`) подставится
-  автоматически. Используйте пароль приложения, а не пароль входа.
-- **Яндекс Диск.** Выберите Яндекс Диск — адрес (`https://webdav.yandex.ru`)
-  подставится автоматически. Понадобится пароль приложения: id.yandex.ru →
-  Безопасность → Пароли приложений.
-- **Другой WebDAV.** Выберите «Другой (вручную)» и укажите полный WebDAV-адрес
-  самостоятельно.
-
-Синхронизация охватывает всё хранилище, кроме служебных данных Obsidian
-(`.obsidian`, скрытые файлы) и журнала штампов плагина. Обмен ведётся по
-журналу штампов; одновременные правки с двух устройств решаются в пользу
-более свежей версии. Двустороннее удаление включается отдельно: свежие правки (файл, изменённый после последнего обмена) защищены — такой файл выгружается вместо удаления. В настройках есть кнопки направленного обмена: «Загрузить с сервера» (сервер перезаписывает локальные файлы) и «Выгрузить на сервер» (локальные файлы перезаписывают сервер). Все имена
-папок настраиваются, имя папки-контейнера на сервере задаётся отдельно.
-Вложенная структура папок сохраняется: недостающие папки создаются на
-сервере перед выгрузкой, а при загрузке — в хранилище. Ошибка на одном
-файле или в одной папке не прерывает обмен: проблемные пути собираются
-и показываются в итоговом уведомлении.
-
-## Конфиденциальность
-
-Ничего не покидает ваш компьютер, кроме файлов, которые вы синхронизируете со
-своим сервером. Плагин обращается только к настроенному вами WebDAV-адресу —
-без аналитики и сторонних сервисов.
-
-## Модель данных
-
-Стандартная структура папок (все имена настраиваются):
-
-```
-Практика/
-  Клиенты/           одна карточка на клиента
-  Консультации/      ГГГГ/ММ/ГГГГ-ММ-ДД ЧЧ-ММ.md
-Проекты/
-Энциклопедия/
-Ежедневник/          заметка на каждый день, со списком задач
-Заметки/
-Книги/
-Обучение/            Лекции, Семинары, Тренинги
-_ФАЙЛЫ/              вложения
-_ШАБЛОНЫ/            редактируемые шаблоны
+```bash
+npm install
+bash build.sh
 ```
 
-Frontmatter карточки клиента: `фио`, `имя`, `отчество`, `фамилия`,
-`дата рождения`, `место рождения`, `пол`, `семейное положение`,
-`контактный телефон`, `в терапии`, `создан`.
+The build script runs a type check, bundles with esbuild and packs
+`main.js`, `manifest.json` and `styles.css`.
 
-Frontmatter консультации: `клиент`, `дата консультации`,
-`время консультации`, `длительность`, `стоимость`, `запрос`.
+Types come from the official `obsidian` npm package, pinned to
+`minAppVersion`. If the package is not installed, `build.sh` falls back
+to local type stubs in `src/` and removes them automatically once it is.
 
-Frontmatter ежедневника: `дата`, `дата создания`, `cssclasses: pcrm-daily`.
+## License
+
+[MIT](./LICENSE)
