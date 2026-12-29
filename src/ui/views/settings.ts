@@ -77,7 +77,7 @@ export interface PcrmSettings {
 
   /** Порог «давно не были на связи», дней. */
   analyticsStaleDays: number;
-  /** Лимит сессий в день. */
+  /** Лимит сессий в день для предупреждения о перегрузке. */
   analyticsLoadLimit: number;
 
   syncEnabled: boolean;
@@ -548,7 +548,7 @@ export class PcrmSettingTab extends PluginSettingTab {
         tx.setValue(String(s.analyticsLoadLimit)).onChange((v) => {
           const n = Math.round(Number(v));
           if (!Number.isFinite(n)) return;
-          s.analyticsLoadLimit = Math.min(50, Math.max(1, n));
+          s.analyticsLoadLimit = Math.min(20, Math.max(1, n));
           void this.plugin.saveAll();
         }),
       );

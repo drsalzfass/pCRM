@@ -167,7 +167,7 @@ export default class PcrmPlugin extends Plugin {
     });
     this.addCommand({
 			id: "open-analytics",
-			name: "Аналитика",
+			name: t('Аналитика'),
 			callback: () => this.openAnalytics(),
 		});
     this.addCommand({
@@ -739,23 +739,28 @@ export default class PcrmPlugin extends Plugin {
     const ws = this.app.workspace;
     let leaf = ws.getLeavesOfType(VIEW_TYPE_PCRM_ANALYTICS)[0];
     if (!leaf) {
+      // если в рабочей области осталась пустая вкладка — открываем аналитику в ней
       const acquired = await this.acquireRootLeaf();
       if (!acquired) return;
       leaf = acquired;
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_ANALYTICS, active: true });
     } else if (!(leaf.view instanceof AnalyticsView)) {
-      // у восстановленной вкладки вьюха ещё не загружена (deferred) —
-      // создаём вьюху явно через setViewState, как у главной страницы
+      // у восстановленной вкладки вьюха ещё не загружена (deferred): одного
+      // revealLeaf может не хватить, чтобы вкладка стала активной, —
+      // создаём вьюху явно через setViewState
       await leaf.setViewState({ type: VIEW_TYPE_PCRM_ANALYTICS, active: true });
     }
     void ws.revealLeaf(leaf);
   }
 
-  /** Открывает карточку клиента из аналитики; создаёт файл, если его нет. */
+  /** Открывает карточку клиента по имени из папки «Практика/Клиенты». */
   async openClient(name: string): Promise<void> {
-    const path = `${this.settings.folderPractice}/${this.sub('clients')}/${name}`;
-    const exists = this.app.metadataCache.getFirstLinkpathDest(path, '') !== null;
-    await this.app.workspace.openLinkText(path, '', !exists);
+    const dir = `${this.settings.folderPractice}/${this.sub('clients')}`;
+    const file = this.app.vault.getAbstractFileByPath(`${dir}/${name}.md`);
+    if (file instanceof TFile) {
+      const leaf = this.app.workspace.getLeaf('tab');
+      if (leaf) await leaf.openFile(file);
+    }
   }
 
   async openHomePage(): Promise<void> {

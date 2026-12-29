@@ -2,10 +2,10 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_PCRM_ANALYTICS } from "../../constants";
 import type PcrmPlugin from "../../main";
+import { t } from "../../i18n";
 import { Aggregate, StaleClient, OverloadStats,
   lastNMonths, monthLabel, aggregateConsultations, staleClients, overloadStats } from "../../analytics/collect";
 import { gatherConsultations, reflectionByMonth } from "../../analytics/gather";
-import { t } from "../../i18n";
 
 export class AnalyticsView extends ItemView {
   constructor(leaf: WorkspaceLeaf, private plugin: PcrmPlugin) { super(leaf); }

@@ -119,36 +119,56 @@ export class HomeView extends ItemView {
     if (clientsDir instanceof TFolder) {
       clientCount = clientsDir.children.filter((c) => c instanceof TFile).length;
     }
+    const consDir = this.app.vault.getAbstractFileByPath(
+      `${this.plugin.settings.folderPractice}/${this.plugin.sub('consultations')}`,
+    );
+    const monthPrefix = moment().format('YYYY-MM');
+    let consCount = 0;
+    if (consDir instanceof TFolder) {
+      consCount = consDir.children.filter(
+        (c) => c instanceof TFile && c.basename.startsWith(monthPrefix),
+      ).length;
+    }
+    const last = this.plugin.lastSyncAt
+      ? moment(this.plugin.lastSyncAt).format('DD.MM HH:mm')
+      : t('ещё не было');
+
     const consRecords = gatherConsultations({
       vault: this.app.vault,
       metadata: this.app.metadataCache,
       consultDir: `${this.plugin.settings.folderPractice}/${this.plugin.sub('consultations')}`,
     });
-    const agg = aggregateConsultations(consRecords, new Date());
-    const stale = staleClients(consRecords, new Date(), this.plugin.settings.analyticsStaleDays);
-    const load = overloadStats(consRecords, this.plugin.settings.analyticsLoadLimit);
-    const consCount = agg.thisMonth;
-    const last = this.plugin.lastSyncAt
-      ? moment(this.plugin.lastSyncAt).format('DD.MM HH:mm')
-      : t('ещё не было');
+    const agg = aggregateConsultations(consRecords, moment().toDate());
+    const delta = agg.thisMonth - agg.prevMonth;
+    const deltaLabel = delta === 0 ? '' : delta > 0 ? ` ▲${delta}` : ` ▼${Math.abs(delta)}`;
 
     const stats = root.createDiv({ cls: 'pcrm-home-stats' });
     stats.createSpan().setText(`${t('Клиентов')}: ${clientCount}`);
-    const delta = agg.thisMonth - agg.prevMonth;
-    const arrow = delta > 0 ? ' ▲' : delta < 0 ? ' ▼' : '';
-    stats.createSpan().setText(`${t('Консультаций за месяц')}: ${consCount}${arrow}`);
-    stats.createSpan().setText(`${t('Всего консультаций')}: ${agg.total}`);
-    const link = stats.createEl('a', { cls: 'pcrm-analytics-link', text: t('Аналитика') });
-    link.addEventListener('click', () => void this.plugin.openAnalytics());
-    if (stale.length) {
-      stats.createSpan({ cls: 'pcrm-home-warning',
-        text: `⚠ ${t('Давно не были на связи')}: ${stale.length}` });
-    }
-    if (load.overLimit.length) {
-      stats.createSpan({ cls: 'pcrm-home-warning',
-        text: `⚠ ${t('Нагрузка')}: ${t('дней сверх лимита')} — ${load.overLimit.length}` });
-    }
+    stats.createSpan().setText(
+      `${t('Консультаций за месяц')}: ${agg.thisMonth}${deltaLabel} · ${t('Всего консультаций')}: ${agg.total}`,
+    );
+    const analyticsLink = stats.createSpan({ cls: 'pcrm-home-analytics-link' });
+    analyticsLink.setText(t('Аналитика'));
+    analyticsLink.addEventListener('click', () => void this.plugin.openAnalytics());
     stats.createSpan().setText(`${t('Последняя синхронизация')}: ${last}`);
+
+    const stale = staleClients(consRecords, moment().toDate(), this.plugin.settings.analyticsStaleDays);
+    if (stale.length) {
+      const staleBox = root.createDiv({ cls: 'pcrm-home-warning' });
+      staleBox.createSpan({ cls: 'pcrm-home-warning-icon' }).setText('⚠');
+      staleBox.createSpan().setText(
+        `${t('Давно не были на связи')}: ${stale.length} (${t('Порог: {d} дней').replace('{d}', String(this.plugin.settings.analyticsStaleDays))})`,
+      );
+    }
+
+    const load = overloadStats(consRecords, this.plugin.settings.analyticsLoadLimit);
+    if (load.overLimit.length) {
+      const loadBox = root.createDiv({ cls: 'pcrm-home-warning' });
+      loadBox.createSpan({ cls: 'pcrm-home-warning-icon' }).setText('🔥');
+      loadBox.createSpan().setText(
+        `${t('Нагрузка')}: ${load.overLimit.length} ${t('дней сверх лимита')}`,
+      );
+    }
 
     // план чтения
     const libraryPlan = this.plugin.library.collectPlan();

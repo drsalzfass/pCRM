@@ -178,8 +178,12 @@ export class ExplorerModule {
   /** Аккордеон: при разворачивании папки остальные папки того же уровня
    *  сворачиваются. Обработчик в фазе захвата: в момент клика папка ещё
    *  свёрнута — так разворот отличим от сворачивания, а клик по уже
-   *  раскрытой папке никого не трогает. Снимается сам при отключении
-   *  плагина (registerDomEvent). */
+   *  раскрытой папке никого не трогает. Соседей сворачивает штатный API
+   *  проводника setCollapsed: Obsidian сам ведёт классы свёрнутости и своё
+   *  внутреннее состояние, поэтому после любой перерисовки вид совпадает с
+   *  состоянием. Прямая замена классов этого не делала — Obsidian при
+   *  перерисовке возвращал «свёрнутым» папкам развёрнутый вид. Снимается
+   *  сам при отключении плагина (registerDomEvent). */
   private ensureExplorerAccordion(container: HTMLElement): void {
     if (this.accordionBound) return;
     this.accordionBound = true;
@@ -201,16 +205,29 @@ export class ExplorerModule {
           const holder = folder.parentElement;
           if (!holder) return;
           for (const sib of Array.from(holder.children)) {
-            if (sib === folder) continue;
-            if (sib.classList.contains('nav-folder') && sib.classList.contains('is-expanded')) {
-              sib.classList.remove('is-expanded');
-              sib.classList.add('is-collapsed');
-            }
+            if (sib === folder || !(sib instanceof HTMLElement)) continue;
+            if (!sib.classList.contains('nav-folder') || !sib.classList.contains('is-expanded')) continue;
+            const sibPath =
+              sib.querySelector<HTMLElement>('.nav-folder-title[data-path]')?.getAttribute('data-path') || '';
+            if (this.collapseViaApi(sibPath)) continue;
+            // запасной путь: классами, если API проводника недоступен
+            sib.classList.remove('is-expanded');
+            sib.classList.add('is-collapsed');
           }
         }, 0);
       },
       true,
     );
+  }
+
+  /** Сворачивает папку штатным API проводника; false — API недоступен. */
+  private collapseViaApi(vaultPath: string): boolean {
+    if (!vaultPath) return false;
+    const leaf = this.host.app.workspace.getLeavesOfType('file-explorer')[0];
+    const view = leaf?.view as unknown as { setCollapsed?: (p: string, collapsed: boolean) => void };
+    if (!view || typeof view.setCollapsed !== 'function') return false;
+    view.setCollapsed(vaultPath, true);
+    return true;
   }
 
   scheduleIconDecorate(): void {
