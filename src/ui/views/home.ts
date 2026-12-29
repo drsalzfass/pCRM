@@ -12,6 +12,8 @@ import { VIEW_TYPE_PCRM_HOME } from '../../constants';
 import { t } from '../../i18n';
 import { ClientPickerModal } from '../modals';
 import type PcrmPlugin from '../../main';
+import { gatherConsultations } from "../../analytics/gather";
+import { aggregateConsultations, staleClients, overloadStats } from "../../analytics/collect";
 
 /** Результат поиска: файл, признак совпадения в имени и строка-фрагмент. */
 interface SearchHit {
@@ -111,29 +113,41 @@ export class HomeView extends ItemView {
 
     // статистика
     const clientsDir = this.app.vault.getAbstractFileByPath(
-      `${this.plugin.sub('clients')}`,
+      `${this.plugin.settings.folderPractice}/${this.plugin.sub('clients')}`,
     );
     let clientCount = 0;
     if (clientsDir instanceof TFolder) {
       clientCount = clientsDir.children.filter((c) => c instanceof TFile).length;
     }
-    const consDir = this.app.vault.getAbstractFileByPath(
-      `${this.plugin.sub('consultations')}`,
-    );
-    const monthPrefix = moment().format('YYYY-MM');
-    let consCount = 0;
-    if (consDir instanceof TFolder) {
-      consCount = consDir.children.filter(
-        (c) => c instanceof TFile && c.basename.startsWith(monthPrefix),
-      ).length;
-    }
+    const consRecords = gatherConsultations({
+      vault: this.app.vault,
+      metadata: this.app.metadataCache,
+      consultDir: `${this.plugin.settings.folderPractice}/${this.plugin.sub('consultations')}`,
+    });
+    const agg = aggregateConsultations(consRecords, new Date());
+    const stale = staleClients(consRecords, new Date(), this.plugin.settings.analyticsStaleDays);
+    const load = overloadStats(consRecords, this.plugin.settings.analyticsLoadLimit);
+    const consCount = agg.thisMonth;
     const last = this.plugin.lastSyncAt
       ? moment(this.plugin.lastSyncAt).format('DD.MM HH:mm')
       : t('ещё не было');
 
     const stats = root.createDiv({ cls: 'pcrm-home-stats' });
     stats.createSpan().setText(`${t('Клиентов')}: ${clientCount}`);
-    stats.createSpan().setText(`${t('Консультаций за месяц')}: ${consCount}`);
+    const delta = agg.thisMonth - agg.prevMonth;
+    const arrow = delta > 0 ? ' ▲' : delta < 0 ? ' ▼' : '';
+    stats.createSpan().setText(`${t('Консультаций за месяц')}: ${consCount}${arrow}`);
+    stats.createSpan().setText(`${t('Всего консультаций')}: ${agg.total}`);
+    const link = stats.createEl('a', { cls: 'pcrm-analytics-link', text: t('Аналитика') });
+    link.addEventListener('click', () => void this.plugin.openAnalytics());
+    if (stale.length) {
+      stats.createSpan({ cls: 'pcrm-home-warning',
+        text: `⚠ ${t('Давно не были на связи')}: ${stale.length}` });
+    }
+    if (load.overLimit.length) {
+      stats.createSpan({ cls: 'pcrm-home-warning',
+        text: `⚠ ${t('Нагрузка')}: ${t('дней сверх лимита')} — ${load.overLimit.length}` });
+    }
     stats.createSpan().setText(`${t('Последняя синхронизация')}: ${last}`);
 
     // план чтения

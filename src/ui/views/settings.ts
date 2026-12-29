@@ -75,6 +75,11 @@ export interface PcrmSettings {
   consultationCost: number;
   consultationDuration: number;
 
+  /** Порог «давно не были на связи», дней. */
+  analyticsStaleDays: number;
+  /** Лимит сессий в день. */
+  analyticsLoadLimit: number;
+
   syncEnabled: boolean;
   syncProvider: 'nextcloud' | 'yadisk' | 'other';
   syncServer: string;
@@ -136,6 +141,9 @@ export const DEFAULT_SETTINGS: PcrmSettings = {
 
   consultationCost: 3000,
   consultationDuration: 50,
+
+  analyticsStaleDays: 30,
+  analyticsLoadLimit: 5,
 
   syncEnabled: false,
   syncProvider: 'nextcloud',
@@ -515,6 +523,32 @@ export class PcrmSettingTab extends PluginSettingTab {
           const n = Math.round(Number(v));
           if (!Number.isFinite(n)) return;
           s.consultationDuration = Math.min(180, Math.max(15, n));
+          void this.plugin.saveAll();
+        }),
+      );
+
+    containerEl.createEl('div', { cls: 'pcrm-settings-group-title', text: t('Настройка аналитики') });
+
+    new Setting(containerEl)
+      .setName(t('Порог «давно не были на связи», дней'))
+      .setDesc(t('Через сколько дней после последней консультации клиент попадает в срез «давно не были».'))
+      .addText((tx) =>
+        tx.setValue(String(s.analyticsStaleDays)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.analyticsStaleDays = Math.min(365, Math.max(1, n));
+          void this.plugin.saveAll();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t('Лимит сессий в день'))
+      .setDesc(t('Дни, где сессий больше этого числа, попадают в предупреждение о перегрузке.'))
+      .addText((tx) =>
+        tx.setValue(String(s.analyticsLoadLimit)).onChange((v) => {
+          const n = Math.round(Number(v));
+          if (!Number.isFinite(n)) return;
+          s.analyticsLoadLimit = Math.min(50, Math.max(1, n));
           void this.plugin.saveAll();
         }),
       );

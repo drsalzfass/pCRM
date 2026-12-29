@@ -5,6 +5,8 @@ import { PcrmSettings, DEFAULT_SETTINGS, emptyEncryption, PcrmSettingTab } from 
 import { SyncService, Stamp } from './sync/service';
 import { CryptoService } from './sync/crypto';
 import { CalendarView } from './ui/views/calendar';
+import { AnalyticsView } from "./ui/views/analytics";
+import { VIEW_TYPE_PCRM_ANALYTICS } from "./constants";
 import { HomeView } from './ui/views/home';
 import { ExplorerModule } from './explorer/explorer';
 import { ClientsModule } from './clients/clients';
@@ -135,6 +137,7 @@ export default class PcrmPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_PCRM_HOME, (leaf) => new HomeView(leaf, this));
     this.registerView(VIEW_TYPE_PCRM_CALENDAR, (leaf) => new CalendarView(leaf, this));
+    this.registerView(VIEW_TYPE_PCRM_ANALYTICS, (leaf) => new AnalyticsView(leaf, this));
 
     // лента
     this.addRibbonIcon('layout-dashboard', t('Главная'), () => {
@@ -162,6 +165,11 @@ export default class PcrmPlugin extends Plugin {
       name: t('Новая консультация'),
       callback: () => void this.createConsultation(),
     });
+    this.addCommand({
+			id: "open-analytics",
+			name: "Аналитика",
+			callback: () => this.openAnalytics(),
+		});
     this.addCommand({
       id: 'new-client',
       name: t('Новый клиент'),
@@ -725,6 +733,29 @@ export default class PcrmPlugin extends Plugin {
       }
     }
     return null;
+  }
+
+  async openAnalytics(): Promise<void> {
+    const ws = this.app.workspace;
+    let leaf = ws.getLeavesOfType(VIEW_TYPE_PCRM_ANALYTICS)[0];
+    if (!leaf) {
+      const acquired = await this.acquireRootLeaf();
+      if (!acquired) return;
+      leaf = acquired;
+      await leaf.setViewState({ type: VIEW_TYPE_PCRM_ANALYTICS, active: true });
+    } else if (!(leaf.view instanceof AnalyticsView)) {
+      // у восстановленной вкладки вьюха ещё не загружена (deferred) —
+      // создаём вьюху явно через setViewState, как у главной страницы
+      await leaf.setViewState({ type: VIEW_TYPE_PCRM_ANALYTICS, active: true });
+    }
+    void ws.revealLeaf(leaf);
+  }
+
+  /** Открывает карточку клиента из аналитики; создаёт файл, если его нет. */
+  async openClient(name: string): Promise<void> {
+    const path = `${this.settings.folderPractice}/${this.sub('clients')}/${name}`;
+    const exists = this.app.metadataCache.getFirstLinkpathDest(path, '') !== null;
+    await this.app.workspace.openLinkText(path, '', !exists);
   }
 
   async openHomePage(): Promise<void> {

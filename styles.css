@@ -1671,3 +1671,33 @@ button.pcrm-quote-add {
     grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
   }
 }
+/* ============ pCRM Analytics ============ */
+.pcrm-analytics { padding: 12px; }
+.pcrm-analytics-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.pcrm-analytics-card { border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 8px 10px; }
+.pcrm-analytics-card-label { font-size: 12px; color: var(--text-muted); }
+.pcrm-analytics-card-value { font-size: 20px; font-weight: 600; }
+.pcrm-analytics-card-sub { font-size: 11px; color: var(--text-muted); }
+.pcrm-up { color: var(--text-success); } .pcrm-down { color: var(--text-error); }
+.pcrm-analytics-section { margin-top: 14px; }
+.pcrm-analytics-bars { display: flex; align-items: flex-end; gap: 4px; height: 100px; }
+.pcrm-analytics-bars-sm { height: 60px; }
+.pcrm-analytics-bar-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.pcrm-analytics-bar { width: 100%; min-height: 2px; background: var(--interactive-accent); border-radius: 2px 2px 0 0; }
+.pcrm-analytics-bar-label { font-size: 10px; color: var(--text-muted); }
+.pcrm-analytics-bar-value { font-size: 10px; }
+.pcrm-analytics-type-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pcrm-analytics-type-label { width: 120px; font-size: 12px; }
+.pcrm-analytics-type-track { flex: 1; height: 12px; background: var(--background-modifier-border); border-radius: 6px; overflow: hidden; }
+.pcrm-analytics-type-fill { height: 100%; background: var(--interactive-accent); }
+.pcrm-analytics-type-pct { width: 40px; text-align: right; font-size: 12px; }
+.pcrm-analytics-client-row { display: flex; justify-content: space-between; padding: 4px 0; cursor: pointer; }
+.pcrm-analytics-client-row:hover { background: var(--background-modifier-hover); }
+.pcrm-analytics-client-meta { color: var(--text-muted); font-size: 12px; }
+.pcrm-analytics-stale { border-left: 3px solid var(--text-warning); padding-left: 10px; }
+.pcrm-stale-days { color: var(--text-warning); }
+.pcrm-analytics-load { border-left: 3px solid var(--text-error); padding-left: 10px; }
+.pcrm-analytics-load-row { font-size: 12px; color: var(--text-error); }
+.pcrm-home-warning { color: var(--text-warning); font-size: 12px; margin-top: 2px; }
+.pcrm-analytics-link { margin-left: 8px; font-size: 12px; cursor: pointer; }
+@media (max-width: 480px) { .pcrm-analytics-summary { grid-template-columns: 1fr; } }
