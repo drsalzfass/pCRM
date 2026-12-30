@@ -55,6 +55,7 @@ declare module 'obsidian' {
   export class Workspace {
     getLeaf(type?: string | boolean): WorkspaceLeaf;
     getLeavesOfType(type: string): WorkspaceLeaf[];
+  iterateAllLeaves(cb: (leaf: WorkspaceLeaf) => void): void;
     getActiveFile(): TFile | null;
     getActiveViewOfType<T extends ItemView>(type: { new (leaf: WorkspaceLeaf): T }): T | null;
     detachLeavesOfType(type: string): void;
@@ -97,6 +98,7 @@ declare module 'obsidian' {
     contentEl: HTMLElement;
     containerEl: HTMLElement;
     getViewType(): string;
+  file?: TFile | null;
     getDisplayText(): string;
     getIcon?(): string;
     [key: string]: any;

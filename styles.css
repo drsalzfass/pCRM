@@ -1727,3 +1727,18 @@ button.pcrm-quote-add {
 .pcrm-home-warning-icon {
   font-size: 1.1em;
 }
+
+
+/* 1.24.0 — доход в аналитике */
+.pcrm-analytics-bars-income .pcrm-analytics-bar {
+  background: var(--text-success);
+}
+.pcrm-analytics-income-total {
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: var(--font-ui-medium);
+}
+.pcrm-analytics-income-hint-text {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}

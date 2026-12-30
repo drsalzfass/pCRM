@@ -364,6 +364,9 @@ export class SyncService {
 
     // локальные файлы → сервер
     for (const f of localFiles) {
+      // открытый файл не участвует в решениях обмена: правки в процессе не
+      // уезжают половинными, а удалённая копия не затирает редактор
+      if (this.plugin.openFiles.isOpen(f.path)) continue;
       const stamp = journal[f.path] ?? null;
       const r = remoteMap.get(f.path) ?? null;
       if (!r) {

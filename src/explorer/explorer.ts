@@ -178,12 +178,8 @@ export class ExplorerModule {
   /** Аккордеон: при разворачивании папки остальные папки того же уровня
    *  сворачиваются. Обработчик в фазе захвата: в момент клика папка ещё
    *  свёрнута — так разворот отличим от сворачивания, а клик по уже
-   *  раскрытой папке никого не трогает. Соседей сворачивает штатный API
-   *  проводника setCollapsed: Obsidian сам ведёт классы свёрнутости и своё
-   *  внутреннее состояние, поэтому после любой перерисовки вид совпадает с
-   *  состоянием. Прямая замена классов этого не делала — Obsidian при
-   *  перерисовке возвращал «свёрнутым» папкам развёрнутый вид. Снимается
-   *  сам при отключении плагина (registerDomEvent). */
+   *  раскрытой папке никого не трогает. Снимается сам при отключении
+   *  плагина (registerDomEvent). */
   private ensureExplorerAccordion(container: HTMLElement): void {
     if (this.accordionBound) return;
     this.accordionBound = true;
@@ -205,14 +201,10 @@ export class ExplorerModule {
           const holder = folder.parentElement;
           if (!holder) return;
           for (const sib of Array.from(holder.children)) {
-            if (sib === folder || !(sib instanceof HTMLElement)) continue;
-            if (!sib.classList.contains('nav-folder') || !sib.classList.contains('is-expanded')) continue;
-            const sibPath =
-              sib.querySelector<HTMLElement>('.nav-folder-title[data-path]')?.getAttribute('data-path') || '';
-            if (this.collapseViaApi(sibPath)) continue;
-            // запасной путь: классами, если API проводника недоступен
-            sib.classList.remove('is-expanded');
-            sib.classList.add('is-collapsed');
+            if (sib === folder) continue;
+            if (sib.classList.contains('nav-folder') && sib.classList.contains('is-expanded')) {
+              this.collapseViaApi(sib as HTMLElement);
+            }
           }
         }, 0);
       },
@@ -220,14 +212,27 @@ export class ExplorerModule {
     );
   }
 
-  /** Сворачивает папку штатным API проводника; false — API недоступен. */
-  private collapseViaApi(vaultPath: string): boolean {
-    if (!vaultPath) return false;
+  /**
+   * Сворачивает папку через штатный API проводника (FileExplorer.fileItems),
+   * чтобы внутреннее состояние Obsidian совпало с видимым видом дерева.
+   * Раньше аккордеон менял только CSS-классы, Obsidian продолжал считать
+   * папку развёрнутой и при любой перерисовке возвращал её в раскрытый вид.
+   */
+  private collapseViaApi(el: HTMLElement): void {
+    const title = el.querySelector('.nav-folder-title');
+    const path = title instanceof HTMLElement ? (title.dataset['path'] ?? '') : '';
     const leaf = this.host.app.workspace.getLeavesOfType('file-explorer')[0];
-    const view = leaf?.view as unknown as { setCollapsed?: (p: string, collapsed: boolean) => void };
-    if (!view || typeof view.setCollapsed !== 'function') return false;
-    view.setCollapsed(vaultPath, true);
-    return true;
+    const view = leaf?.view as
+      | { fileItems?: Record<string, { setCollapsed: (c: boolean) => void }> }
+      | undefined;
+    const item = path && view?.fileItems?.[path];
+    if (item) {
+      item.setCollapsed(true);
+      return;
+    }
+    // запасной путь: только классы, как раньше, если API недоступен
+    el.classList.remove('is-expanded');
+    el.classList.add('is-collapsed');
   }
 
   scheduleIconDecorate(): void {

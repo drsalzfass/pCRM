@@ -3,6 +3,7 @@ import { VIEW_TYPE_PCRM_HOME, VIEW_TYPE_PCRM_CALENDAR } from './constants';
 import { t, setLanguage } from './i18n';
 import { PcrmSettings, DEFAULT_SETTINGS, emptyEncryption, PcrmSettingTab } from './ui/views/settings';
 import { SyncService, Stamp } from './sync/service';
+import { OpenFilesRegistry, DebouncedSync } from './sync/openFiles';
 import { CryptoService } from './sync/crypto';
 import { CalendarView } from './ui/views/calendar';
 import { AnalyticsView } from "./ui/views/analytics";
@@ -30,6 +31,9 @@ export default class PcrmPlugin extends Plugin {
     /** Шифрование на границе синхронизации; создаётся в onload до sync. */
   crypto!: CryptoService;
   private sync!: SyncService;
+  /** Реестр открытых файлов: SyncService читает его при решениях обмена. */
+  openFiles!: OpenFilesRegistry;
+  private closeSync!: DebouncedSync;
   private internalUntil = 0;
 
   private emptyCheckTimer: number | null = null;
@@ -64,6 +68,9 @@ export default class PcrmPlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.sync = new SyncService(this);
+    this.openFiles = new OpenFilesRegistry(this.app.workspace);
+    // закрыли вкладку — через 800 мс тишины уводим файл на сервер
+    this.closeSync = new DebouncedSync(800, () => void this.syncNow(false));
     this.crypto = new CryptoService(this);
     await this.loadSettings();
 
@@ -334,10 +341,19 @@ export default class PcrmPlugin extends Plugin {
       this.app.workspace.on('layout-change', () => this.scheduleEmptyWorkspaceCheck()),
     );
 
+    // закрыли синхронизируемый файл — отложенный обмен уводит его на сервер
+    this.registerEvent(
+      this.app.workspace.on('layout-change', () => {
+        const closed = this.openFiles.refresh();
+        if (closed.length) this.closeSync.schedule();
+      }),
+    );
+
     // Папки при загрузке не создаются — только по кнопке «Создать структуру».
     this.app.workspace.onLayoutReady(() => {
       // каждый шаг защищён отдельно: исключение в инициализации проводника
       // или синхронизации больше не обрывает открытие главной страницы
+      this.openFiles.refresh(); // раскладка готова: пересобираем набор открытых
       try { this.explorer.init(); } catch (e) { console.error('[PCRM] init проводника:', e); }
       try { this.startSyncTimer(); } catch (e) { console.error('[PCRM] таймер синхронизации:', e); }
       try {

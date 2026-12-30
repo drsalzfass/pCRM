@@ -8,5 +8,14 @@
     "esModuleInterop": true,
     "outDir": "test-build"
   },
-  "include": ["test/**/*.ts", "src/vault/templates.ts", "src/library/import.ts", "src/library/types.ts", "src/obsidian.d.ts", "src/tslib.d.ts"]
+  "include": [
+    "test/**/*.ts",
+    "src/vault/templates.ts",
+    "src/library/import.ts",
+    "src/library/types.ts",
+    "src/obsidian.d.ts",
+    "src/tslib.d.ts",
+    "src/analytics/collect.ts",
+    "src/sync/openFiles.ts"
+  ]
 }

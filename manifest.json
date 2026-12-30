@@ -1,7 +1,7 @@
 {
   "id": "pcrm",
   "name": "pCRM",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "minAppVersion": "1.7.2",
   "description": "Manage a psychotherapy practice in your vault: clients, consultations, calendar, journal, WebDAV sync and a book library with reading plans and Goodreads import.",
   "author": "Dr. Salzfass",

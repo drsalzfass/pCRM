@@ -4,7 +4,8 @@ import { VIEW_TYPE_PCRM_ANALYTICS } from "../../constants";
 import type PcrmPlugin from "../../main";
 import { t } from "../../i18n";
 import { Aggregate, StaleClient, OverloadStats,
-  lastNMonths, monthLabel, aggregateConsultations, staleClients, overloadStats } from "../../analytics/collect";
+  lastNMonths, monthLabel, aggregateConsultations, staleClients, overloadStats,
+  formatMoney, formatCompact } from "../../analytics/collect";
 import { gatherConsultations, reflectionByMonth } from "../../analytics/gather";
 
 export class AnalyticsView extends ItemView {
@@ -40,6 +41,11 @@ export class AnalyticsView extends ItemView {
       { label: t("За месяц"), value: String(agg.thisMonth),
         cls: delta >= 0 ? "pcrm-up" : "pcrm-down",
         sub: `${delta > 0 ? "+" : ""}${delta} ${t("к прошлому месяцу")}` },
+      { label: t("Доход за месяц"), value: formatMoney(agg.incomeThisMonth),
+        cls: agg.incomeThisMonth >= agg.incomePrevMonth ? "pcrm-up" : "pcrm-down",
+        sub: agg.incomePrevMonth > 0
+          ? `${agg.incomeThisMonth >= agg.incomePrevMonth ? "+" : "−"}${formatCompact(Math.abs(agg.incomeThisMonth - agg.incomePrevMonth))} ${t("к прошлому месяцу")}`
+          : "" },
       { label: t("Активных клиентов"), value: String(agg.topClients.length), cls: "", sub: "" },
       { label: t("Эпизодов рефлексии"),
         value: String([...refl.values()].reduce((a, b) => a + b, 0)), cls: "", sub: "" }
@@ -62,6 +68,28 @@ export class AnalyticsView extends ItemView {
         .style.height = `${Math.round((m.count / maxCount) * 100)}%`;
       col.createDiv({ cls: "pcrm-analytics-bar-label", text: m.label });
       col.createDiv({ cls: "pcrm-analytics-bar-value", text: String(m.count) });
+    }
+
+    if (agg.incomeTotal > 0) {
+      const secI = root.createDiv({ cls: "pcrm-analytics-section" });
+      secI.createEl("h3", { text: t("Доход: за 12 месяцев") });
+      const barsI = secI.createDiv({ cls: "pcrm-analytics-bars pcrm-analytics-bars-income" });
+      const maxIncome = Math.max(1, ...agg.months.map(m => m.income));
+      for (const m of agg.months) {
+        const col = barsI.createDiv({ cls: "pcrm-analytics-bar-col" });
+        col.setAttribute("title", `${m.label}: ${formatMoney(m.income)}`);
+        col.createDiv({ cls: "pcrm-analytics-bar pcrm-analytics-bar-income" })
+          .style.height = `${Math.round((m.income / maxIncome) * 100)}%`;
+        col.createDiv({ cls: "pcrm-analytics-bar-label", text: m.label });
+        col.createDiv({ cls: "pcrm-analytics-bar-value", text: formatCompact(m.income) });
+      }
+      secI.createDiv({ cls: "pcrm-analytics-income-total",
+        text: `${t("Итого")}: ${formatMoney(agg.incomeTotal)}` });
+    } else {
+      const secI = root.createDiv({ cls: "pcrm-analytics-section pcrm-analytics-income-hint" });
+      secI.createEl("h3", { text: t("Доход: за 12 месяцев") });
+      secI.createDiv({ cls: "pcrm-analytics-income-hint-text",
+        text: t("Укажите стоимость консультации в заметках — и здесь появится доход") });
     }
 
     if (agg.types.length) {

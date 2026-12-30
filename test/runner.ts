@@ -62,5 +62,7 @@ if (require.main === module) {
   require('./core/applyPlaceholders.test');
   require('./core/goodreadsCsv.test');
   require('./core/frontmatter.test');
+  require('./analytics/cost.test');
+  require('./sync/openFiles.test');
   runAll();
 }
